@@ -77,9 +77,10 @@ wait 60
 expect state 4
 expect level 1
 expect score 550
-# the level clear is the confetti and the little "cha-ching" (a synth voice,
-# not a recorded clip): Santa's jingle is for the end of the song, not for a level
-expect snd 0
+# the level clear is the confetti and the recorded "cha-ching" (the clip in
+# the app image): Santa's jingle is for the end of the song, not for a level
+expect snd 1
+expect slen 10111
 shot result.png
 # level 2: the same 3 notes plus the next 3 (64,64,64)
 tap PLAY

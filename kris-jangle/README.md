@@ -69,6 +69,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `art/gen_page_art.py` | The badge page's art: the card cut out of the reference drawing, the pixel headings, the paper ornaments, the sky's stars and the icons |
 | `art/reference-badge.jpeg` | The badge page's reference drawing: the mock the page was designed from. `art/gen_page_art.py` cuts the ice card out of it (the sky flooded away, the paper flattened, the mock's own text and characters erased, the green `SAVED` seal kept) |
 | `art/png2c.py` | The converter: the PNGs (and the hand-drawn ones) into `sprite_data.h` |
+| `art/wav2c.py`, `art/ca_ching.wav`, `ca_ching_data.h` | The level clear's cha-ching: the author's own recording, converted to an 8-bit sample array in the app image (the resource region has no room for another clip) |
 | `art/frosty_melt1.png`, `art/frosty_melt2.png` | Frosty's two melting poses: the first miss and the second, traced pixel by pixel from the reference sheet in Aseprite (`art/frosty-melt1.aseprite`, `art/frosty-melt2.aseprite`), in the same palette as his standing pose |
 | `docs/MANUAL.md` | The manual |
 | `site/landing.md` | The site's front page |

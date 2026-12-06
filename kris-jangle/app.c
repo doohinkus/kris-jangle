@@ -12,6 +12,7 @@
  * platform: gfx.c and announce.c are in scope. */
 #include "fastmath.h"
 #include "sprite_data.h"
+#include "ca_ching_data.h"
 #include "qr_data.h"
 
 #define SET_MAGIC 0x43435235u            /* "CCR5": 4-carol settings/scores + the staff byte */
@@ -427,14 +428,26 @@ static int snd_locate(uint16_t want)
     return 0;
 }
 
-static void snd_play_id(uint16_t id)
+static void snd_start(void)
 {
-    if (!snd_locate(id))
-        return;
     snd_idx = 0;
     snd_frac = 0;
     snd_rev = 0;
     snd_on = 1;
+}
+static void snd_play_id(uint16_t id)
+{
+    if (!snd_locate(id))
+        return;
+    snd_start();
+}
+static void snd_play_ca_ching(void)   /* the level clear's author-made clip, in the app image */
+{
+    snd_data = CA_CHING_DATA;
+    snd_len = CA_CHING_LEN;
+    snd_rate = CA_CHING_RATE;
+    snd_step = ((uint32_t)CA_CHING_RATE << 16) / 44100u;
+    snd_start();
 }
 static void snd_play_rev(uint16_t id)   /* the clip's samples, backwards (Satan Mode) */
 {
@@ -758,8 +771,6 @@ static struct {
     uint8_t msg_kind;                    /* last announcement kind, for tests */
     uint8_t jingle_idx;                  /* celebration jingle progress (255 = done) */
     uint32_t jingle_at;
-    uint8_t ding_idx;                    /* the level clear's "cha-ching": which step is next */
-    uint32_t ding_at;
     uint32_t wave_at;                    /* the frame the level cleared: Santa's wave starts there */
     float conf_x[40], conf_y[40], conf_vx[40], conf_vy[40];
     uint8_t conf_c[40], conf_life[40];
@@ -1093,8 +1104,6 @@ static void finish_level(void)
     start_confetti(0);                   /* every level clear: the confetti */
     ui.conf_wave = 1;                    /* ... and a second wave, a beat later */
     ui.conf_at = plat_ms() + 700u;
-    ui.ding_idx = 0;                     /* ... and the little "cha-ching" (tick_game) */
-    ui.ding_at = plat_ms() + 200u;
     ui.wave_at = ui.frame;               /* Santa starts waving now (the LEVEL CLEAR screen) */
     if (ui.level >= NLEVELS) {
         start_celebration();             /* the song's end: Santa's jingle, once */
@@ -1103,6 +1112,7 @@ static void finish_level(void)
         ui.redraw = 1;
         app_say("SONG COMPLETE", CAROL_NAME[ui.carol]);
     } else {
+        snd_play_ca_ching();             /* the recorded cha-ching, instead of the old synth stab */
         ui.state = ST_RESULT;
         ui.redraw = 1;
         app_say("LEVEL", "CLEAR");
@@ -1407,16 +1417,6 @@ void app_input_only(void) { input(); }
 
 static float ph_sin(uint32_t ph, float k);   /* defined with the sprites, below */
 
-/* The level clear's "cha-ching": the piano's bright stab (three notes at
- * once) and the bell's "ching" a moment later. The piano is the sampled one
- * the keys use and the bell is the synth, so the sound costs no clip and no
- * flash. The notes are above the keys' range (F3..G5), so letting them ring
- * out never cuts a held key. */
-static const uint8_t CHING_PIANO[3] = {80, 84, 88};             /* G#5, E6, D#6 */
-static const uint8_t CHING_PIANO_VEL[3] = {100, 80, 70};
-static const uint16_t DING_WAIT[3] = {90u, 310u, 0u};           /* the ching, then the release */
-#define CHING_BELL 91u                                          /* A6: the "ching" */
-
 static void tick_game(void)
 {
     uint32_t now = plat_ms();
@@ -1451,27 +1451,10 @@ static void tick_game(void)
                 ui.conf_life[i]--;
             }
         }
-        if (ui.state == ST_RESULT) {
-            /* the "cha-ching": the stab, the ching, then the release */
-            if (ui.ding_idx < 3u && now >= ui.ding_at) {
-                uint32_t k;
-                if (ui.ding_idx == 0u) {
-                    for (k = 0; k < 3u; k++)
-                        voice_on(CHING_PIANO[k], CHING_PIANO_VEL[k], TIM_PIANO, 1);
-                } else if (ui.ding_idx == 1u) {
-                    voice_on(CHING_BELL, 95, TIM_BELLS, 1);
-                } else {
-                    /* the release: the notes ring out and free their voices */
-                    voice_release(CHING_BELL);
-                    for (k = 0; k < 3u; k++)
-                        voice_release(CHING_PIANO[k]);
-                }
-                ui.ding_at = now + DING_WAIT[ui.ding_idx];
-                ui.ding_idx++;
-            }
-        } else {
-            /* The song's end: Santa's jingle, or the arpeggio standing in for
-             * the reward clip when this build has no recorded sounds. */
+        /* The song's end: Santa's jingle, or the arpeggio standing in for
+         * the reward clip when this build has no recorded sounds. The level
+         * clear's cha-ching is started in finish_level, not here. */
+        if (ui.state == ST_SONGDONE) {
             if (ui.jingle_idx < 7u && now >= ui.jingle_at) {
                 sched_on(JINGLE[ui.jingle_idx], TIM_PIANO, 100);   /* piano: the fallback when the reward clip is missing */
                 ui.jingle_idx++;
