@@ -12,7 +12,6 @@
  * platform: gfx.c and announce.c are in scope. */
 #include "fastmath.h"
 #include "sprite_data.h"
-#include "ca_ching_data.h"
 #include "chord_data.h"
 #include "qr_data.h"
 
@@ -460,14 +459,6 @@ static void snd_play_id(uint16_t id)
 {
     if (!snd_locate(id))
         return;
-    snd_start();
-}
-static void snd_play_ca_ching(void)   /* the level clear's author-made clip, in the app image */
-{
-    snd_data = CA_CHING_DATA;
-    snd_len = CA_CHING_LEN;
-    snd_rate = CA_CHING_RATE;
-    snd_step = ((uint32_t)CA_CHING_RATE << 16) / 44100u;
     snd_start();
 }
 static void snd_play_rev(uint16_t id)   /* the clip's samples, backwards (Satan Mode) */
@@ -1152,7 +1143,7 @@ static void start_confetti(uint32_t wave)
 
 /* Santa's celebration: the recorded reward jingle, where the arpeggio was.
  * It is for the end of the song, not for every level: a level clear gets the
- * confetti and the little "cha-ching" instead. */
+ * confetti and a short phrase from the carol instead. */
 static void start_celebration(void)
 {
     snd_play_id(SND_CLIP_REWARD);        /* the recorded reward jingle, where the arpeggio was */
