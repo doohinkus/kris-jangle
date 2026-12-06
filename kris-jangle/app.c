@@ -818,6 +818,8 @@ static struct {
     uint8_t perfect, new_best;           /* the level clear's callouts */
     uint32_t flash_until;                /* how long the LEVEL CLEAR callout stays */
     uint32_t redeemed_until;             /* the Satan clear's callout on the next LISTEN */
+    uint8_t clear_idx;                   /* LEVEL CLEAR's success phrase: 8 = done */
+    uint32_t clear_at;                   /* when its next note starts */
     uint8_t frosty_melt;                 /* how far Frosty has melted: 0 whole, 1 slumped, 2 a puddle */
     uint8_t expect_idx;                  /* next expected note in the song prefix */
     uint32_t listen_at, listen_idx;      /* listen playback scheduling */
@@ -1047,6 +1049,7 @@ static void start_listen(void)
     ui.expect_idx = 0;
     ui.hits = 0; ui.misses = 0; ui.combo = 0;
     ui.perfect = 0; ui.new_best = 0; ui.flash_until = 0;
+    ui.clear_idx = 8u;                     /* a success phrase never runs into the next turn */
     ui.key_good = 0;                       /* a new turn: any still-held key is judged again on its next press */
     ui.st_n = 0; ui.st_pos = 0;             /* the staff clears: the next entries are this turn's */
     ui.redraw = 1;
@@ -1060,6 +1063,7 @@ static void start_play(void)
     ui.expect_idx = 0;
     ui.hits = 0; ui.misses = 0; ui.combo = 0;
     ui.perfect = 0; ui.new_best = 0; ui.flash_until = 0;
+    ui.clear_idx = 8u;
     ui.frosty_melt = 0;                  /* a new turn: Frosty is whole again */
     ui.key_good = 0;                       /* a new turn: any still-held key is judged again on its next press */
     ui.st_n = 0; ui.st_pos = 0;            /* the staff clears: it writes the player's turn */
@@ -1197,7 +1201,9 @@ static void finish_level(void)
         ui.redraw = 1;
         app_say("SONG COMPLETE", CAROL_NAME[ui.carol]);
     } else {
-        snd_play_ca_ching();             /* the recorded cha-ching, instead of the old synth stab */
+        snd_stop();                      /* no clip under the success phrase */
+        ui.clear_idx = 0;                /* the carol's first eight notes, on piano with its chords */
+        ui.clear_at = plat_ms() + 150u;
         ui.flash_until = plat_ms() + 2500u;
         ui.state = ST_RESULT;
         ui.redraw = 1;
@@ -1544,9 +1550,16 @@ static void tick_game(void)
                 ui.conf_life[i]--;
             }
         }
+        /* The level clear's own little flourish: the first eight notes of
+         * the carol just played, on piano with the MIDI chords underneath. */
+        if (ui.state == ST_RESULT && ui.clear_idx < 8u && now >= ui.clear_at) {
+            sched_on(song_note(ui.clear_idx), TIM_PIANO, 100u);
+            sched_chords(ui.clear_idx);
+            ui.clear_idx++;
+            ui.clear_at = now + 200u;
+        }
         /* The song's end: Santa's jingle, or the arpeggio standing in for
-         * the reward clip when this build has no recorded sounds. The level
-         * clear's cha-ching is started in finish_level, not here. */
+         * the reward clip when this build has no recorded sounds. */
         if (ui.state == ST_SONGDONE) {
             if (ui.jingle_idx < 7u && now >= ui.jingle_at) {
                 sched_on(JINGLE[ui.jingle_idx], TIM_PIANO, 100);   /* piano: the fallback when the reward clip is missing */
@@ -2784,6 +2797,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "combo")) *got = (int)ui.combo;
     else if (!strcmp(what, "perfect")) *got = (int)ui.perfect;
     else if (!strcmp(what, "new_best")) *got = (int)ui.new_best;
+    else if (!strcmp(what, "clear_note")) *got = (int)ui.clear_idx;
     else if (!strcmp(what, "redeemed")) *got = plat_ms() < ui.redeemed_until;
     else if (!strcmp(what, "backing")) {
         uint32_t i, n = 0;
