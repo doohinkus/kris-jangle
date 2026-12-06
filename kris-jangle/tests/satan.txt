@@ -68,16 +68,21 @@ wait 60
 key 0 up
 wait 60
 key 0 down
+wait 32                         # two UI frames: the wave starts on entry, on a moving pose
+expect devil_frame 1
 wait 60
 key 0 up
 wait 60
 expect state 8
 expect satan 1
 expect grumps 2
+# after the wave's four poses (~56 frames) he rests standing still
+wait 900
+expect devil_frame 0
 # the lose sting and the jeer play backwards (~4.1 s + ~4.9 s), then the
 # reversed LISTEN: PLAY skips the sounds (checked at the end, from a fresh
 # Satan Mode, so the full sounds run here)
-wait 11000
+wait 10000
 expect state 1
 wait 3000
 expect state 2

@@ -754,6 +754,7 @@ static struct {
     uint8_t grump_stage;                 /* Grump/Satan sound sequence: 0 = lose clip, 1 = jeer clip */
     uint8_t grumps;                      /* Grump visits this song; the third sends you to Satan Mode */
     uint8_t satan;                       /* Satan Mode: the level plays backwards until you clear it */
+    uint32_t satan_at;                   /* the frame Satan Mode began: the devil's wave starts here */
     uint8_t msg_kind;                    /* last announcement kind, for tests */
     uint8_t jingle_idx;                  /* celebration jingle progress (255 = done) */
     uint32_t jingle_at;
@@ -1019,6 +1020,7 @@ static void enter_satan(void)
     sched_off();
     ui.state = ST_SATAN;
     ui.satan = 1;
+    ui.satan_at = ui.frame;              /* the devil's wave starts on entry, then he rests */
     ui.key_good = 0;
     ui.listen_idx = 0;
     ui.listen_at = plat_ms() + 300u;
@@ -1786,24 +1788,27 @@ static void grump_spr(int32_t x, int32_t yb, uint32_t ph)
                 GRUMP_PX + frame * (uint32_t)(GRUMP_W * GRUMP_H),
                 GRUMP_PAL, GRUMP_W, GRUMP_H, 1, 0);
 }
-static void devil_spr(int32_t x, int32_t yb, uint32_t ph)
+/* Satan Mode's devil keeps Frosty's time: one wave through his four poses
+ * (14 frames each), then standing still through the same pauses (3.5, 4, 5,
+ * 5.5 s) before the next wave. The wave starts on a moving pose and ends on
+ * the standing one, so motion comes first and the last pose blends into the
+ * rest. Callers pass frames since Satan Mode began, so the first thing seen
+ * on entry is the wave, not the tail of a pause. All frames share the same
+ * cell and ground line, so bottom-anchoring keeps him planted, and the
+ * bounce lives in the art (frame 4 is the pose one pixel higher).
+ * Stateless in ph, so both draw passes in a frame agree. */
+static uint8_t devil_frame(uint32_t ph)
 {
-    /* Satan Mode's devil keeps Frosty's time: one wave through his four
-     * poses (14 frames each), then standing still through the same pauses
-     * (3.5, 4, 5, 5.5 s) before the next wave. Both frames share the same
-     * cell and ground line, so bottom-anchoring keeps him planted, and the
-     * bounce lives in the art (frame 4 is the pose one pixel higher).
-     * Stateless in ph, so both draw passes in a frame agree. */
     static const uint16_t PAUSE[4] = {210u, 240u, 300u, 330u};
     const uint32_t WAVE = 56u;               /* 14 frames per pose, four poses */
-    uint32_t period = 0, p, frame = 0;
-    uint8_t i;
+    uint32_t period = 0, p;
+    uint8_t i, frame = 0;
     for (i = 0; i < 4u; i++)
         period += WAVE + PAUSE[i];
     p = ph % period;
     for (i = 0; i < 4u; i++) {
         if (p < WAVE) {
-            frame = (p / 14u) % DEVIL_NFRAMES;
+            frame = (uint8_t)((p / 14u + 1u) % DEVIL_NFRAMES);
             break;
         }
         p -= WAVE;
@@ -1811,6 +1816,11 @@ static void devil_spr(int32_t x, int32_t yb, uint32_t ph)
             break;                           /* resting: frame 0 */
         p -= PAUSE[i];
     }
+    return frame;
+}
+static void devil_spr(int32_t x, int32_t yb, uint32_t ph)
+{
+    uint8_t frame = devil_frame(ph);
     draw_sprite(x - DEVIL_W / 2, yb - DEVIL_H,
                 DEVIL_PX + frame * (uint32_t)(DEVIL_W * DEVIL_H),
                 DEVIL_PAL, DEVIL_W, DEVIL_H, 1, 0);
@@ -2464,7 +2474,7 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         ttext(110, 94, &FONT_XS, "Press PLAY", C_WHITE);
         ttext(110, 108, &FONT_XS, "to skip", C_GRAY);
         if (ui.satan)
-            devil_spr(202, 234, ui.frame);    /* Satan Mode: the devil watches */
+            devil_spr(202, 234, ui.frame - ui.satan_at);    /* Satan Mode: the devil watches */
         else if (ui.frosty_melt)
             frosty_melt_spr(198, 234);         /* he melts as you miss */
         else
@@ -2504,7 +2514,7 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second */
             ttext(14, 144, &FONT_XS, "Press PLAY to Repeat", RGB(120, 255, 140));
         if (ui.satan)
-            devil_spr(202, 234, ui.frame);    /* Satan Mode: the devil watches */
+            devil_spr(202, 234, ui.frame - ui.satan_at);    /* Satan Mode: the devil watches */
         else if (ui.frosty_melt)
             frosty_melt_spr(198, 234);         /* he melts as you miss */
         else
@@ -2520,7 +2530,7 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
     }
     case ST_SATAN: {
         char r[24];
-        devil_spr(120, 212, ui.frame);
+        devil_spr(120, 212, ui.frame - ui.satan_at);
         rev_str("SATAN MODE", r);
         ttext(10, 40, &FONT_B, r, C_HI);
         rev_str("PLAY IT BACKWARDS", r);
@@ -2675,6 +2685,8 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "misses")) *got = (int)ui.misses;
     else if (!strcmp(what, "frosty")) *got = (int)ui.frosty_melt;   /* how far Frosty has melted */
     else if (!strcmp(what, "satan")) *got = (int)ui.satan;
+    else if (!strcmp(what, "devil_frame"))
+        *got = ui.satan ? (int)devil_frame(ui.frame - ui.satan_at) : -1;
     else if (!strcmp(what, "grumps")) *got = (int)ui.grumps;
     else if (!strcmp(what, "state")) *got = (int)ui.state;
     else if (!strcmp(what, "carol")) *got = (int)ui.carol;
