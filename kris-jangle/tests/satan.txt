@@ -107,7 +107,8 @@ expect satan 0
 expect grumps 0
 expect level 1
 expect state 1
-expect score 550
+expect score 875                         # 375 for the three notes, +500 for the backwards clear
+expect redeemed 1                        # the LISTEN callout for the double bonus
 # normal mode resumes: the demo plays forwards again (72 first -> key 19)
 wait 3000
 expect state 2
@@ -126,7 +127,7 @@ wait 60
 key 16 up
 wait 60
 expect state 4
-expect score 1100
+expect score 1600                        # the normal clear pays 375 + 250 + 100 perfect
 # Satan Mode is over: a fresh song starts the Grump count from zero, and
 # PLAY from the title does too (a new satan run, PLAY skipping the sounds)
 tap PLAY

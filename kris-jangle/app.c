@@ -19,7 +19,7 @@
 #define SET_MAGIC_V4 0x43435234u         /* "CCR4": pre-staff 4-carol record (upgraded below) */
 #define SET_MAGIC_V3 0x43435233u           /* "CCR3": 3-carol record (pre-O Christmas Tree) */
 #define SET_MAGIC_OLD 0x43435232u        /* "CCR2": pre-sound settings record */
-#define NVOICES 6            /* melody, each sustained with a ring-out: headroom so no voice steals another */
+#define NVOICES 10           /* demo note + two backing voices, each with a ring-out: none steals another */
 #define NCAROLS 4
 #define NPHRASES 8
 #define PHRASE_LEN 4
@@ -35,6 +35,9 @@
  * (settings_defaults); a save that already holds a mode keeps it. */
 enum { MODE_EASY = 0, MODE_MEDIUM, MODE_HARD, NMODES };
 static const char *const MODE_NAME[NMODES] = {"EASY", "MEDIUM", "HARD"};
+/* Demo speed: the dead grain byte holds it, so old saves stay at 1x. */
+enum { TEMPO_1X, TEMPO_125, TEMPO_15, NTEMPO };
+static const char *const TEMPO_NAME[NTEMPO] = {"1x", "1.25x", "1.5x"};
 
 typedef struct {
     uint32_t magic;
@@ -237,7 +240,9 @@ static const uint8_t CAROLS[NCAROLS][NPHRASES][PHRASE_LEN] = {
 static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS", "MERRILY ON HIGH", "O CHRISTMAS TREE"};
 
 /* ------------------------------------------------------------------ voice --- */
-enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, NTIM };
+/* TIM_PAD and TIM_BACKBELL are internal: the soft arrangement behind the
+ * demo, not sounds the selector can pick. */
+enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, TIM_PAD, TIM_BACKBELL, NTIM };
 typedef struct {
     int32_t note;                        /* -1 = idle */
     float phase, mphase, level, age, vel;
@@ -264,6 +269,13 @@ static uint8_t snd_timbre(uint8_t id)
     }
 }
 static float gain_now;
+
+/* The quiet pad under the resting screens: three sines (C3/G3/E4), a slow
+ * tremolo, and a smoothed gain so entering a screen or a note never clicks.
+ * app_frame sets the wish; the audio interrupt reads it. */
+static volatile uint8_t amb_want;
+static float amb_gain, amb_age, amb_ph[3];
+static const float AMB_INC[3] = {130.8128f / 44100.0f, 195.9977f / 44100.0f, 329.6276f / 44100.0f};
 
 static float note_inc(int32_t note) { return 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f; }
 
@@ -368,6 +380,14 @@ static void voice_release(int32_t note)
             vc->rel_age = vc->age;
         }
     }
+}
+/* A backing note starts in its release tail so it frees itself after the
+ * usual ~1.2 s, instead of holding a voice for the rest of the game. Its
+ * pitch is never the demo note's, so this can't cut the melody. */
+static void voice_one_shot(int32_t note, uint32_t vel, uint8_t timbre)
+{
+    voice_on(note, vel, timbre, 0);
+    voice_release(note);
 }
 
 /* --------------------------------------------------- recorded sounds --- */
@@ -494,6 +514,25 @@ static float snd_next(void)   /* next sample at the output rate, or 0 when done 
     return (a + (b - a) * f) / 128.0f * 0.75f;
 }
 
+/* The bed's three sines and their tremolo, at a level that stays behind the
+ * melody. Active notes and clips duck it to a third, smoothed with the fade. */
+static float amb_next(uint8_t active)
+{
+    float v = 0.0f, target = amb_want ? (active ? 0.008f : 0.025f) : 0.0f;
+    uint32_t i;
+    amb_gain += (target - amb_gain) * 0.00025f;       /* ~90 ms: no click on a state change */
+    if (amb_gain < 0.0001f)
+        return 0.0f;
+    amb_age += 1.0f / 44100.0f;
+    if (amb_age > 628.3185f) amb_age -= 628.3185f;    /* 200 pi: keep sin accurate for hours */
+    for (i = 0; i < 3u; i++) {
+        amb_ph[i] += AMB_INC[i];
+        if (amb_ph[i] >= 1.0f) amb_ph[i] -= 1.0f;
+        v += fm_sinf(amb_ph[i] * 6.2831853f);
+    }
+    return v * (0.85f + 0.15f * fm_sinf(amb_age * 2.0f)) * amb_gain;
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, v;
@@ -502,6 +541,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     float rlim = 0.05f + 50.0f * 0.0145f;                      /* fixed RELEASE (the old default 50 => 0.775 s) */
     for (i = 0; i < n; i++) {
         float s = 0.0f;
+        uint8_t active = 0;
         for (v = 0; v < NVOICES; v++) {
             voice_t *vc = &voices[v];
             float env, w, vs = 0.0f, rel = 1.0f, ramp;
@@ -509,6 +549,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 vc->level *= 0.999f;
                 continue;
             }
+            active = 1;                    /* a voice sounds: duck the bed under it */
             vc->age += 1.0f / 44100.0f;
             if (vc->releasing) {           /* ring-out: RELEASE sets the audible tail */
                 float ra = vc->age - vc->rel_age;
@@ -579,6 +620,18 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                     }
                     break;
                 }
+                case TIM_PAD: {                /* the demo's soft fifth: a sine and a quiet fifth above it */
+                    vs += (fm_sinf(vc->phase * 6.2831853f)
+                           + 0.35f * fm_sinf(vc->phase * 1.5f * 6.2831853f))
+                          * 0.10f * vc->vel * ramp;
+                    break;
+                }
+                case TIM_BACKBELL: {           /* a quiet bell an octave under the demo melody */
+                    float idx = 1.2f * fm_exp2f(-vc->age * 4.0f);
+                    vs += fm_sinf((vc->phase + idx * fm_sinf(vc->mphase * 6.2831853f)) * 6.2831853f)
+                          * 0.11f * vc->vel * ramp;
+                    break;
+                }
                 default: {                     /* kazoo: triangle-ish, detuned, wobble, harmonic bite */
                     float p = vc->phase + 0.004f * fm_sinf(vc->age * 40.0f);
                     vs += (4.0f * fm_fabsf(p - 0.5f) - 1.0f) * ramp * 0.38f * vc->vel;
@@ -589,6 +642,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
             s += vs * rel;
         }
+        s += amb_next((uint8_t)(active || snd_on));   /* the bed ducks under voices and clips */
         s += snd_next();                   /* recorded sounds (Santa/SFX), through the same gain */
         s = fm_tanhf(s * 2.2f) * 0.62f;    /* soft-clip: louder without harsh clipping when voices stack */
         gain_now += (gain - gain_now) * 0.004f;   /* ~6 ms: MASTER answers at once, no click */
@@ -601,6 +655,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)
 {
     uint32_t i;
+    amb_want = 0; amb_gain = 0.0f;        /* silence everything before the flash is rewritten */
     snd_stop();                          /* a resource write may be coming: the region stops sounding */
     for (i = 0; i < NVOICES; i++)
         voices[i].note = -1;
@@ -617,7 +672,7 @@ static void settings_defaults(void)
     set.rsv[0] = MODE_MEDIUM; set.rsv[1] = MIDI_OUT;
     set.snd = SND_PIANO;
     set.env_a = 25u; set.env_d = 50u; set.env_r = 50u;
-    set.grain = 0u;
+    set.grain = TEMPO_1X;                /* the dead grain byte: demo speed, 1x by default */
     set.staff = 1u;                      /* the staff comes on with the game */
 }
 static int load_settings_v3_upgrade(void);  /* defined below: CCR3 -> CCR4 */
@@ -758,6 +813,9 @@ static struct {
     uint16_t level;
     uint32_t score;
     uint8_t combo, misses, hits;
+    uint8_t perfect, new_best;           /* the level clear's callouts */
+    uint32_t flash_until;                /* how long the LEVEL CLEAR callout stays */
+    uint32_t redeemed_until;             /* the Satan clear's callout on the next LISTEN */
     uint8_t frosty_melt;                 /* how far Frosty has melted: 0 whole, 1 slumped, 2 a puddle */
     uint8_t expect_idx;                  /* next expected note in the song prefix */
     uint32_t listen_at, listen_idx;      /* listen playback scheduling */
@@ -882,6 +940,9 @@ static uint8_t level_len(void)
 static uint32_t song_dur_ms(uint8_t idx)
 {
     uint32_t ms = (uint32_t)CAROL_DUR[ui.carol][idx] * EIGHTH_MS;
+    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
+    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
+    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
     if (idx % PHRASE_LEN == PHRASE_LEN - 1u)
         ms += PHRASE_GAP_MS;
     return ms;
@@ -961,6 +1022,13 @@ static void sched_off(void)
         sched_note = -1;
     }
 }
+/* The demo's own little arrangement: a soft fifth below and a quiet bell an
+ * octave down, both behind the selected sound. YOUR TURN gets neither. */
+static void sched_backing(int32_t note)
+{
+    voice_one_shot(note - 7, 45, TIM_PAD);
+    voice_one_shot(note - 12, 35, TIM_BACKBELL);
+}
 
 static void start_listen(void)
 {
@@ -970,6 +1038,7 @@ static void start_listen(void)
     ui.listen_at = plat_ms() + 400u;
     ui.expect_idx = 0;
     ui.hits = 0; ui.misses = 0; ui.combo = 0;
+    ui.perfect = 0; ui.new_best = 0; ui.flash_until = 0;
     ui.key_good = 0;                       /* a new turn: any still-held key is judged again on its next press */
     ui.st_n = 0; ui.st_pos = 0;             /* the staff clears: the next entries are this turn's */
     ui.redraw = 1;
@@ -982,6 +1051,7 @@ static void start_play(void)
     ui.state = ST_PLAY;
     ui.expect_idx = 0;
     ui.hits = 0; ui.misses = 0; ui.combo = 0;
+    ui.perfect = 0; ui.new_best = 0; ui.flash_until = 0;
     ui.frosty_melt = 0;                  /* a new turn: Frosty is whole again */
     ui.key_good = 0;                       /* a new turn: any still-held key is judged again on its next press */
     ui.st_n = 0; ui.st_pos = 0;            /* the staff clears: it writes the player's turn */
@@ -1088,16 +1158,23 @@ static void finish_level(void)
     ui.score += bonus;
     if (ui.satan) {
         /* Satan Mode cleared: normal mode resumes at the same level, and
-         * the Grump count starts over. The LISTEN announcement is the news. */
+         * the Grump count starts over. The backwards level is worth double
+         * the usual bonus — the Grump visits become something to aim for. */
+        ui.score += bonus;
         ui.satan = 0;
         ui.grumps = 0;
+        ui.redeemed_until = plat_ms() + 2500u;
         set_dirty = 1;
         start_listen();
         return;
     }
+    ui.perfect = (uint8_t)(ui.hits == level_len() && ui.misses == 0u);
+    if (ui.perfect)
+        ui.score += 100u;                /* a clean turn: a little more than the notes */
     if (ui.score > set.best_score[ui.carol]) {
         set.best_score[ui.carol] = ui.score;
         if (ui.level > set.best_level[ui.carol]) set.best_level[ui.carol] = ui.level;
+        ui.new_best = 1;
         set_dirty = 1;
     }
     set_dirty = 1;
@@ -1113,6 +1190,7 @@ static void finish_level(void)
         app_say("SONG COMPLETE", CAROL_NAME[ui.carol]);
     } else {
         snd_play_ca_ching();             /* the recorded cha-ching, instead of the old synth stab */
+        ui.flash_until = plat_ms() + 2500u;
         ui.state = ST_RESULT;
         ui.redraw = 1;
         app_say("LEVEL", "CLEAR");
@@ -1150,9 +1228,9 @@ static void play_note(uint32_t k, uint32_t vel)
     uint32_t si = expect_pos();
     if (note == song_note((uint8_t)si)) {
         ui.key_good |= (1u << k);                      /* correct at press: green dot until release */
-        voice_on(note, vel, snd_timbre(snd_id()), 1);   /* your turn sounds like the demo */
+        voice_on(note, vel, snd_timbre(snd_id()), 1);   /* your turn: just the sound you picked */
         staff_note_add(note, 0, CAROL_DUR[ui.carol][si]);   /* the correct head, in ink */
-        ui.score += 100u;
+        ui.score += 100u + 25u * (ui.combo < 8u ? ui.combo : 8u);   /* a streak is worth more than a note */
         ui.combo++;
         ui.hits++;
         ui.expect_idx++;
@@ -1379,6 +1457,11 @@ static void input(void)
             n = ((n % NSOUND) + NSOUND) % NSOUND;
             set.snd = (uint8_t)n; set_dirty = 1;
             app_say("SOUND", SND_NAME[snd_id()]);
+        } else if (ui.state == ST_SOUND && k == EN_ALGO) {
+            int32_t t = (int32_t)(set.grain < NTEMPO ? set.grain : TEMPO_1X) + e;
+            t = ((t % NTEMPO) + NTEMPO) % NTEMPO;
+            set.grain = (uint8_t)t; set_dirty = 1;
+            app_say("TEMPO", TEMPO_NAME[set.grain]);
         }
     }
     if (keys != ui.keys || btn != ui.btn)
@@ -1423,8 +1506,10 @@ static void tick_game(void)
     if (ui.state == ST_LISTEN) {
         if (ui.listen_idx < level_len() && now >= ui.listen_at) {
             uint8_t played = (uint8_t)listen_pos(ui.listen_idx);
-            sched_on(song_note(played), snd_timbre(snd_id()), song_vel(played));
-            staff_note_add(song_note(played), 0, CAROL_DUR[ui.carol][played]);   /* the demo's note lands on the staff as it sounds */
+            int32_t note = song_note(played);
+            sched_on(note, snd_timbre(snd_id()), song_vel(played));
+            sched_backing(note);         /* the pad and bell play the demo, never your turn */
+            staff_note_add(note, 0, CAROL_DUR[ui.carol][played]);   /* the demo's note lands on the staff as it sounds */
             ui.led_at = now;
             ui.listen_idx++;
             ui.listen_at = now + song_dur_ms(played);
@@ -2453,9 +2538,14 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         ttext(64, 94, &FONT_XS, nt, C_WHITE);
         ttext(78, 94, &FONT_XS, "/", C_GRAY);     /* spaced: "Note: 1 / 3" */
         ttext(90, 94, &FONT_XS, of, C_WHITE);
-        /* The Press hint as one line in its wider column (no label/value split). */
-        ttext(110, 94, &FONT_XS, "Press PLAY", C_WHITE);
-        ttext(110, 108, &FONT_XS, "to skip", C_GRAY);
+        /* The Press hint, or the Satan clear's reward for a few seconds. */
+        if (plat_ms() < ui.redeemed_until) {
+            ttext(110, 94, &FONT_XS, "REDEEMED", C_HI);
+            ttext(110, 108, &FONT_XS, "+500", RGB(120, 255, 140));
+        } else {
+            ttext(110, 94, &FONT_XS, "Press PLAY", C_WHITE);
+            ttext(110, 108, &FONT_XS, "to skip", C_GRAY);
+        }
         if (ui.satan)
             devil_spr(202, 234, ui.frame - ui.satan_at);    /* Satan Mode: the devil watches */
         else if (ui.frosty_melt)
@@ -2551,7 +2641,17 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         int_text((int32_t)ui.level, t);
         ttext(130, 94, &FONT_XS, "Level:", C_GRAY);
         ttext(182, 94, &FONT_XS, t, C_WHITE);
-        if ((ui.frame / 60u) & 1u) {                /* blink ~1 Hz, centered in the bottom row */
+        if (plat_ms() < ui.flash_until && (ui.perfect || ui.new_best)) {
+            char call[24];
+            call[0] = 0;
+            if (ui.perfect) text_cat(call, "PERFECT!");
+            if (ui.new_best) {
+                if (call[0]) text_cat(call, "  ");
+                text_cat(call, "NEW BEST");
+            }
+            int32_t cw = ttext(0, -5000, &FONT_XS, call, RGB(255, 210, 60));
+            ttext((240 - cw) / 2, 118, &FONT_XS, call, RGB(255, 210, 60));
+        } else if ((ui.frame / 60u) & 1u) {        /* blink ~1 Hz, centered in the bottom row */
             int32_t pw2 = ttext(0, -5000, &FONT_XS, "PRESS PLAY", RGB(120, 255, 140));
             ttext((240 - pw2) / 2, 118, &FONT_XS, "PRESS PLAY", RGB(120, 255, 140));
         }
@@ -2570,8 +2670,11 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         ttext(32, 108, &FONT_XS, "SELECT: STAFF", RGB(255, 200, 60));   /* the state follows the hint's measured width */
         ttext(32 + ttext(0, -5000, &FONT_XS, "SELECT: STAFF", RGB(255, 200, 60)) + 4, 108,
               &FONT_XS, set.staff ? "ON" : "OFF", set.staff ? RGB(120, 255, 140) : RGB(255, 200, 60));
-        ttext(10, 126, &FONT_XS, "PLAY KEYS: AUDITION", RGB(255, 200, 60));
-        ttext(10, 144, &FONT_XS, "PLAY: DONE  SAVE: KEEP", RGB(255, 200, 60));
+        ttext(10, 126, &FONT_XS, "ALGO: TEMPO", RGB(255, 200, 60));
+        ttext(10 + ttext(0, -5000, &FONT_XS, "ALGO: TEMPO", RGB(255, 200, 60)) + 4, 126,
+              &FONT_XS, TEMPO_NAME[set.grain < NTEMPO ? set.grain : TEMPO_1X], RGB(120, 255, 140));
+        ttext(10, 144, &FONT_XS, "PLAY KEYS: AUDITION", RGB(255, 200, 60));
+        ttext(10, 156, &FONT_XS, "PLAY: DONE  SAVE: KEEP", RGB(255, 200, 60));
         frosty(198, 234, ui.frame);       /* top layer: over the text */
         break;
     }
@@ -2650,6 +2753,10 @@ void app_frame(void)
 {
     ui.frame++;
     ui.redraw = 1;                       /* sprites animate every frame */
+    /* The bed plays on the screens where the game waits for you, and gives
+     * way while a phrase is being demonstrated or played. */
+    amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_RESULT || ui.state == ST_SONGDONE
+                         || ui.state == ST_SOUND || ui.state == ST_SCAN);
     input();
     tick_game();
     if (ann_on())
@@ -2666,6 +2773,25 @@ int app_expect(const char *what, int *got)
     if (!strcmp(what, "score")) *got = (int)ui.score;
     else if (!strcmp(what, "level")) *got = (int)ui.level;
     else if (!strcmp(what, "misses")) *got = (int)ui.misses;
+    else if (!strcmp(what, "combo")) *got = (int)ui.combo;
+    else if (!strcmp(what, "perfect")) *got = (int)ui.perfect;
+    else if (!strcmp(what, "new_best")) *got = (int)ui.new_best;
+    else if (!strcmp(what, "redeemed")) *got = plat_ms() < ui.redeemed_until;
+    else if (!strcmp(what, "backing")) {
+        uint32_t i, n = 0;
+        for (i = 0; i < NVOICES; i++)
+            if (voices[i].note >= 0 && (voices[i].timbre == TIM_PAD || voices[i].timbre == TIM_BACKBELL)) n++;
+        *got = (int)n;
+    }
+    else if (!strcmp(what, "backing_on")) {
+        uint32_t i; *got = 0;
+        for (i = 0; i < NVOICES; i++)
+            if (voices[i].note >= 0 && (voices[i].timbre == TIM_PAD || voices[i].timbre == TIM_BACKBELL)) {
+                *got = 1; break;
+            }
+    }
+    else if (!strcmp(what, "tempo")) *got = (int)(set.grain < NTEMPO ? set.grain : TEMPO_1X);
+    else if (!strcmp(what, "ambient")) *got = (int)amb_want;
     else if (!strcmp(what, "frosty")) *got = (int)ui.frosty_melt;   /* how far Frosty has melted */
     else if (!strcmp(what, "satan")) *got = (int)ui.satan;
     else if (!strcmp(what, "devil_frame"))
@@ -2707,7 +2833,11 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "note")) {
         uint32_t i; *got = -1;
         /* a releasing voice is a fading tail (demo/bass ring-out), not a note */
-        for (i = 0; i < NVOICES; i++) if (voices[i].note >= 0 && !voices[i].releasing) { *got = (int)voices[i].note; break; }
+        for (i = 0; i < NVOICES; i++)
+            if (voices[i].note >= 0 && !voices[i].releasing
+                && voices[i].timbre != TIM_PAD && voices[i].timbre != TIM_BACKBELL) {
+                *got = (int)voices[i].note; break;
+            }
     }
     else
         return 0;
