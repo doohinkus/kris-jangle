@@ -626,10 +626,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                           * 0.10f * vc->vel * ramp;
                     break;
                 }
-                case TIM_BACKBELL: {           /* a quiet bell an octave under the demo melody */
-                    float idx = 1.2f * fm_exp2f(-vc->age * 4.0f);
-                    vs += fm_sinf((vc->phase + idx * fm_sinf(vc->mphase * 6.2831853f)) * 6.2831853f)
-                          * 0.11f * vc->vel * ramp;
+                case TIM_BACKBELL: {           /* a low, soft bell under the demo melody */
+                    float idx = 0.45f * fm_exp2f(-vc->age * 4.0f);
+                    float mod = fm_sinf(vc->phase * 2.0f * 6.2831853f);   /* gentle 2:1, not the bright 3.5x */
+                    vs += fm_sinf((vc->phase + idx * mod) * 6.2831853f)
+                          * 0.014f * vc->vel * ramp;
                     break;
                 }
                 default: {                     /* kazoo: triangle-ish, detuned, wobble, harmonic bite */
@@ -1027,7 +1028,7 @@ static void sched_off(void)
 static void sched_backing(int32_t note)
 {
     voice_one_shot(note - 7, 45, TIM_PAD);
-    voice_one_shot(note - 12, 35, TIM_BACKBELL);
+    voice_one_shot(note - 24, 35, TIM_BACKBELL);
 }
 
 static void start_listen(void)
