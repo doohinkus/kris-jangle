@@ -50,7 +50,8 @@ expect carol 0
 tap PLAY
 wait 700
 expect state 1
-expect backing_on 1                      # the pad and bell play behind the demo
+expect chord_total 227                   # the four MIDIs' chord notes, generated into chord_data.h
+expect backing_on 1                      # the MIDI's chords play behind the demo
 wait 2300
 expect state 2
 expect len 3

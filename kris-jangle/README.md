@@ -53,7 +53,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `app.c` | The game: carol data, six-voice engine (bells/choir/kazoo/piano/flute/sax), screens, saving |
 | `fm1.toml` | Build and site settings |
 | `words.tsv` | Screen-reader words |
-| `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's pad-and-bell backing, the quiet pad on the waiting screens, saving, three misses → Grump Mode |
+| `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing, the quiet pad on the waiting screens, saving, three misses → Grump Mode |
 | `tests/tempo.txt` | The sound page's ALGO knob cycles 1x/1.25x/1.5x demo speed, kept with SAVE, and the faster demo really finishes sooner |
 | `tests/melt.txt` | Frosty melts as you miss: one miss slumps him, two leave him a puddle, a new turn puts him back together |
 | `tests/satan.txt` | Satan Mode: the third Grump visit, the level's demo and turn backwards (Deck the Halls level 1 as 69, 70, 72), the double bonus for clearing it, the return to normal mode at the same level, and PLAY skipping the reversed sounds |
@@ -71,6 +71,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `art/reference-badge.jpeg` | The badge page's reference drawing: the mock the page was designed from. `art/gen_page_art.py` cuts the ice card out of it (the sky flooded away, the paper flattened, the mock's own text and characters erased, the green `SAVED` seal kept) |
 | `art/png2c.py` | The converter: the PNGs (and the hand-drawn ones) into `sprite_data.h` |
 | `art/wav2c.py`, `art/ca_ching.wav`, `ca_ching_data.h` | The level clear's cha-ching: the author's own recording, converted to an 8-bit sample array in the app image (the resource region has no room for another clip) |
+| `art/make_chords.py`, `art/*.mid`, `chord_data.h` | The demo's accompaniment: the other notes at each of the 32 melody onsets in the four public-domain carol MIDI files, played softly under the melody. The player still replays just the melody |
 | `art/frosty_melt1.png`, `art/frosty_melt2.png` | Frosty's two melting poses: the first miss and the second, traced pixel by pixel from the reference sheet in Aseprite (`art/frosty-melt1.aseprite`, `art/frosty-melt2.aseprite`), in the same palette as his standing pose |
 | `docs/MANUAL.md` | The manual |
 | `site/landing.md` | The site's front page |

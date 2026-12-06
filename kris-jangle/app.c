@@ -13,6 +13,7 @@
 #include "fastmath.h"
 #include "sprite_data.h"
 #include "ca_ching_data.h"
+#include "chord_data.h"
 #include "qr_data.h"
 
 #define SET_MAGIC 0x43435235u            /* "CCR5": 4-carol settings/scores + the staff byte */
@@ -1023,12 +1024,18 @@ static void sched_off(void)
         sched_note = -1;
     }
 }
-/* The demo's own little arrangement: a soft fifth below and a quiet bell an
- * octave down, both behind the selected sound. YOUR TURN gets neither. */
-static void sched_backing(int32_t note)
+/* The demo's own accompaniment: the other notes that start with this melody
+ * note in the original MIDI, played softly behind the selected sound. YOUR
+ * TURN gets none of them. */
+static void sched_chords(uint8_t idx)
 {
-    voice_one_shot(note - 7, 45, TIM_PAD);
-    voice_one_shot(note - 24, 35, TIM_BACKBELL);
+    uint8_t i, n = CHORD_N[ui.carol][idx];
+    if (n > CHORD_MAX) n = CHORD_MAX;
+    for (i = 0; i < n; i++) {
+        uint8_t pitch = CHORD_P[ui.carol][idx][i];
+        if (pitch)
+            voice_one_shot(pitch, i ? 26u : 30u, i ? TIM_PAD : TIM_BACKBELL);
+    }
 }
 
 static void start_listen(void)
@@ -1509,7 +1516,7 @@ static void tick_game(void)
             uint8_t played = (uint8_t)listen_pos(ui.listen_idx);
             int32_t note = song_note(played);
             sched_on(note, snd_timbre(snd_id()), song_vel(played));
-            sched_backing(note);         /* the pad and bell play the demo, never your turn */
+            sched_chords(played);        /* the MIDI's chords back the demo, never your turn */
             staff_note_add(note, 0, CAROL_DUR[ui.carol][played]);   /* the demo's note lands on the staff as it sounds */
             ui.led_at = now;
             ui.listen_idx++;
@@ -2790,6 +2797,12 @@ int app_expect(const char *what, int *got)
             if (voices[i].note >= 0 && (voices[i].timbre == TIM_PAD || voices[i].timbre == TIM_BACKBELL)) {
                 *got = 1; break;
             }
+    }
+    else if (!strcmp(what, "chord_total")) {
+        uint32_t c, i, n = 0;
+        for (c = 0; c < CHORD_NCAROLS; c++)
+            for (i = 0; i < CHORD_NSONG; i++) n += CHORD_N[c][i];
+        *got = (int)n;
     }
     else if (!strcmp(what, "tempo")) *got = (int)(set.grain < NTEMPO ? set.grain : TEMPO_1X);
     else if (!strcmp(what, "ambient")) *got = (int)amb_want;

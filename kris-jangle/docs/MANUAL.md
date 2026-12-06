@@ -8,8 +8,8 @@ before, so level 11 is the whole 32-note song. Accurate notes earn 100
 points each plus 25 for every note in a row (to a cap of 200), a clean level
 adds 250 and a flawless turn another 100; beating your best for the carol is
 called out too. A quiet chord sits under the waiting screens; while the
-carol is demonstrated a soft pad and bell play behind it, but your own turn
-is just the sound you picked. Three misses sends you to Grump
+carol is demonstrated the carol's own chords play softly behind it, but your
+own turn is just the sound you picked. Three misses sends you to Grump
 Mode — a recorded jeer from the Grump — before you retry the level. The
 third Grump visit in one song is Satan Mode: his sounds play backwards,
 the level's demo plays backwards, and you replay it backwards. Clear it
