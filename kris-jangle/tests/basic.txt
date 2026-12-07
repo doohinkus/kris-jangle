@@ -320,14 +320,21 @@ tap SAVE
 wait 60
 # Boot intro is verified by the wait 800 at the top (snd 1 there), so
 # here we only check the parts that need a running game: HOME does not
-# replay it, and SEQ still does on demand from the title screen.
+# replay it. SEQ now opens Santa Clause instead of replaying it.
 tap HOME
 wait 400
 expect state 0
 expect snd 0
 tap SEQ
-wait 200
-expect snd 1
+wait 60
+expect state 9
+expect sc_rec 1                          # the game's song choice, Deck the Halls
 tap PLAY
-wait 400
-expect snd 0
+wait 60
+expect sc_playing 1
+tap PLAY
+wait 60
+expect sc_playing 0
+tap HOME
+wait 60
+expect state 0

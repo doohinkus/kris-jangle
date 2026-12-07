@@ -16,9 +16,7 @@ Mode — a recorded jeer from the Grump — before you retry the level. The
 third Grump visit in one song is Satan Mode: his sounds play backwards,
 the level's demo plays backwards, and you replay it backwards. Clear it
 and normal mode resumes at the same level. Finish
-the whole song and you get a celebration screen offering the next song. On the title screen, Santa's recorded voice is just a
-button away: press SEQ to hear his introduction (any other key or button
-stops it).
+the whole song and you get a celebration screen offering the next song. On the title screen, press SEQ to open **Santa Clause**: it plays the game's four carols exactly the way LISTEN does. Turn PRESET to choose a carol and PLAY to start or stop it; K1 muffles or thins it, K2 makes the speed wander, and K3 adds crackle. SAVE keeps each record's knobs. Records play at the tempo set with ALGO (1x by default, 1.25x or 1.5x), shown on the screen. Santa and Frosty move with the record. HOME returns to the game.
 
 ## Contents
 
@@ -54,9 +52,9 @@ The game plays in a winter dusk: a deep blue sky fading to a warm peach at
 the horizon, the first stars out in the dark, firs of different sizes on the
 ridge and the snow below. The boot splash shows the frosted name over it:
 
-![The boot splash](img/splash.png?v=0.16.1 "The boot splash")
+![The boot splash](img/splash.png?v=0.16.2 "The boot splash")
 
-![Kris Jangle title screen](img/screen-title.png?v=0.16.1 "The title screen")
+![Kris Jangle title screen](img/screen-title.png?v=0.16.2 "The title screen")
 
 | Screen | What it shows |
 | --- | --- |
@@ -73,9 +71,9 @@ ridge and the snow below. The boot splash shows the frosted name over it:
 
 With the staff on, it draws under the boxes on the game screens:
 
-![The staff writing the notes](img/screen-staff-listen.png?v=0.16.1 "The staff writing the demo's notes")
+![The staff writing the notes](img/screen-staff-listen.png?v=0.16.2 "The staff writing the demo's notes")
 
-![The staff on the level-clear screen](img/screen-staff-clear.png?v=0.16.1 "The staff under the LEVEL CLEAR box")
+![The staff on the level-clear screen](img/screen-staff-clear.png?v=0.16.2 "The staff under the LEVEL CLEAR box")
 
 ---
 
@@ -85,15 +83,16 @@ With the staff on, it draws under the boxes on the game screens:
 | --- | --- |
 | Keys | Play the level's notes, in the selected sound (PIANO is the default: a sampled grand piano pitch‑shifted over the 27 keys). Holding a key shows a large note modal naming the note and its MIDI number, except on the title/HOME screen (see Held keys, above). Each key also sends its note, with velocity, as MIDI out over USB and Bluetooth (channel 1) while MIDI is on. The Listen playback is not sent — only what you play. On Bluetooth, choose the FM-1 in your app's MIDI input list (it appears as the device name). With MIDI on `IN` or `BOTH`, the notes a phone or a computer sends back over Bluetooth play as well, and count as your turns (see MIDI over Bluetooth, below). |
 | PLAY | Start from the title screen (at the selected `SONG:`), skip Listen, replay a level, go to the next level from the result screen, or start the next song from the song-complete screen. |
-| PRESET | Unassigned in this game; it does nothing. |
+| PRESET | Unassigned in the game; in Santa Clause it chooses the carol. |
 | SELECT | On the HOME screen: cycle the song (`SONG:` — Jingle Bells, Deck the Halls, Merrily on High, O Christmas Tree). Defaults to Deck the Halls; the choice applies to the next game and is session-only. On the SELECT SOUND page (EDIT): turn SELECT to switch the grown-ups' staff on or off; the page shows `SELECT: STAFF` with its state. The staff choice is kept with SAVE. |
 | ARP, OCT−, OCT+, ENV | Unassigned in this game; they do nothing. |
 | LFO | Show the badge: a QR code on the screen that opens the badge page on a phone (the carol and the level are in the address). On the HOME screen it is the song's best level, after a level the level just cleared. PLAY goes back. After a whole song the badge comes on its own: it is the trophy for the song. |
 | GLO | Cycle the play mode: EASY, MEDIUM, HARD. The mode is shown at the top of every screen. |
 | FX | Cycle the MIDI mode: `OUT`, `IN`, `BOTH`, `OFF` (the screen reader says MIDI OUT, MIDI IN, MIDI BOTH or MIDI OFF). `OUT` sends the keys' notes over USB and Bluetooth, `IN` takes the notes a phone or a computer sends over Bluetooth, `BOTH` does the two. A modal shows the new mode for two seconds, and the mode itself stays in the lower-left corner (see MIDI over Bluetooth, below). The mode is kept with SAVE. |
 | EDIT | Open SELECT SOUND: turn PRESET to change the sound (BELLS, CHOIR, KAZOO, PIANO, FLUTE, SAX), turn ALGO to set the demo speed (1x, 1.25x, 1.5x; 1.5x by default), play keys to audition, PLAY to finish. Both choices are kept with SAVE. |
-| MASTER | Volume. This is the only volume control — sound is always on. |
-| SEQ | On the title screen only: play Santa's intro voice. |
+| MASTER | Volume. Sound is always on. |
+| K1, K2, K3, K4 | Unassigned in the game. In Santa Clause: K1 muffles or thins the record, K2 makes its speed wander, K3 adds crackle, K4 is unassigned for now. |
+| SEQ | On the title screen only: open Santa Clause, the record player. |
 | OCT−, OCT+ | Unassigned in this game; they do nothing. |
 | SAVE | Save your best scores and settings. SAVE lights while there's something to save. |
 | HOME | Back to the title screen. |

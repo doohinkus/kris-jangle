@@ -37,6 +37,13 @@ Edit `tracks/silent-night.txt` (including the fade and pause headers) and
 re-run `tools/gen_bed.py` to change the tune; no audio clip or flash layout
 changes are needed.
 
+**Santa Clause** on the HOME screen (press SEQ) plays the game's four carols
+exactly the way LISTEN does — same selected sound, note lengths and chords.
+PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 muffle it, make
+it wobble and add dust; SAVE keeps each carol's knobs. Tempo follows the global
+ALGO setting (1x/1.25x/1.5x), shown on the screen. Santa and Frosty move to
+the beat.
+
 LFO shows the badge: a QR code on the FM-1's screen that opens a page
 on the phone with the carol and the level in the address. The page is the
 game's own world — the dusk sky in its ten bands, the chunky face (its
@@ -64,6 +71,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `words.tsv` | Screen-reader words |
 | `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the waiting-screen bed flag, saving, three misses → Grump Mode |
 | `tests/bed.txt` | The background carol: it waits out Santa's intro and the LEVEL CLEAR phrase, stops for LISTEN/YOUR TURN, returns on RESULT, wraps its 20-second loop, and is audible in a captured WAV |
+| `tests/santa.txt` | Santa Clause: SEQ opens it, PRESET picks a record, PLAY starts/stops, K1/K2/K3 change the wear, and SAVE keeps the knobs per record through a reboot |
 | `tests/tempo.txt` | The sound page's ALGO knob cycles 1x/1.25x/1.5x demo speed (1.5x by default), kept with SAVE, and the faster demo really finishes sooner |
 | `tests/melt.txt` | Frosty melts as you miss: one miss slumps him, two leave him a puddle, a new turn puts him back together |
 | `tests/satan.txt` | Satan Mode: the third Grump visit, the level's demo and turn backwards (Deck the Halls level 1 as 69, 70, 72), the double bonus for clearing it, the return to normal mode at the same level, and PLAY skipping the reversed sounds |

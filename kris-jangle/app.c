@@ -92,6 +92,25 @@ static uint8_t set_dirty;
 
 static uint8_t play_mode(void) { return set.rsv[0]; }
 
+/* Santa Clause's knob values are four levels (0..3) packed two bits each into
+ * the dead envelope bytes: one byte per knob, four carols to a byte. */
+static uint8_t sc_knob_get(uint8_t rec, uint8_t k)
+{
+    uint8_t b = k == 0u ? set.env_a : k == 1u ? set.env_d : set.env_r;
+    uint32_t shift = (uint32_t)(rec & 3u) * 2u;
+    return (uint8_t)((b >> shift) & 3u);
+}
+static void sc_knob_turn(uint8_t rec, uint8_t k, int32_t delta)
+{
+    uint32_t shift = (uint32_t)(rec & 3u) * 2u;
+    int32_t v = (int32_t)sc_knob_get(rec, k) + delta;
+    uint8_t b, *slot = k == 0u ? &set.env_a : k == 1u ? &set.env_d : &set.env_r;
+    v = ((v % 4) + 4) % 4;
+    b = (uint8_t)((*slot & ~(3u << shift)) | ((uint32_t)v << shift));
+    *slot = b;
+    set_dirty = 1;
+}
+
 /* The selectable sounds. 0..2 are synth (always there); 3..5 are the sampled
  * piano/flute/sax (resource clips 5/6/7). A fresh install defaults to PIANO;
  * an existing save keeps whatever the player picked. */
@@ -283,6 +302,8 @@ static uint32_t bed_noise;               /* the shaker's deterministic noise sou
 static uint32_t bed_cycle_at;            /* when the current tune-and-rest cycle began */
 static volatile float bed_env_target;    /* set by the frame loop */
 static float bed_env;                    /* eased per audio sample in app_render */
+static volatile uint8_t sc_active, sc_rec_now, sc_filter, sc_wobble, sc_dust;
+static float sc_lp, sc_wow_ph;           /* the audio thread's filter and wow state */
 static void bed_off(void);
 
 static float note_inc(int32_t note) { return 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f; }
@@ -528,6 +549,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     for (i = 0; i < n; i++) {
         float s = 0.0f;
         bed_env += (bed_env_target - bed_env) * 0.001f;   /* ~23 ms: a smooth fade, not 60 Hz steps */
+        if (sc_active) sc_wow_ph += 0.0007f;              /* a slow wow, shared by every voice */
         for (v = 0; v < NVOICES; v++) {
             voice_t *vc = &voices[v];
             float env, w, vs = 0.0f, rel = 1.0f, ramp;
@@ -552,6 +574,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 float d_age = vc->age * dfact;
                 (void)a_age;
                 w = note_inc(vc->note);
+                if (sc_active) w *= 1.0f + 0.010f * (float)sc_wobble * fm_sinf(sc_wow_ph);
                 vc->phase += w;
                 if (vc->phase >= 1.0f) vc->phase -= 1.0f;
                 vc->mphase += w * 3.5f;
@@ -662,6 +685,16 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             if (vc->bed) vs *= BED_LEVEL * vc->bed_gain * bed_env;   /* behind the game, breathing */
             s += vs * rel;
         }
+        if (sc_active && sc_filter) {       /* K1: muffle left, thin right, off in the middle */
+            float a = sc_filter <= 5u ? 0.015f + 0.05f * (5u - sc_filter)
+                                      : 0.25f + 0.12f * (sc_filter - 5u);
+            sc_lp += (s - sc_lp) * a;
+            s = sc_filter <= 5u ? sc_lp : s - sc_lp;
+        } else if (!sc_filter) sc_lp = s;
+        if (sc_active && sc_dust) {         /* K3: a little hiss on the record */
+            bed_noise = bed_noise * 1664525u + 1013904223u;
+            s += ((float)(bed_noise >> 16) / 32768.0f - 1.0f) * 0.003f * (float)sc_dust;
+        }
         s += snd_next();                   /* recorded sounds (Santa/SFX), through the same gain */
         s = fm_tanhf(s * 2.2f) * 0.62f;    /* soft-clip: louder without harsh clipping when voices stack */
         gain_now += (gain - gain_now) * 0.004f;   /* ~6 ms: MASTER answers at once, no click */
@@ -691,7 +724,7 @@ static void settings_defaults(void)
     set.sound_on = 1; set.leds_on = 1;
     set.rsv[0] = MODE_MEDIUM; set.rsv[1] = MIDI_OUT;
     set.snd = SND_PIANO;
-    set.env_a = 25u; set.env_d = 50u; set.env_r = 50u;
+    set.env_a = 0u; set.env_d = 0u; set.env_r = 0u;   /* dead bytes: Santa Clause's four-bit knobs */
     set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default */
     set.staff = 1u;                      /* the staff comes on with the game */
 }
@@ -819,7 +852,8 @@ void app_backup_restored(void)
 }
 
 /* --------------------------------------------------------------------- UI --- */
-enum { ST_TITLE, ST_LISTEN, ST_PLAY, ST_GRUMP, ST_RESULT, ST_SONGDONE, ST_SOUND, ST_SCAN, ST_SATAN, NST };
+enum { ST_TITLE, ST_LISTEN, ST_PLAY, ST_GRUMP, ST_RESULT, ST_SONGDONE, ST_SOUND, ST_SCAN, ST_SATAN,
+       ST_SANTA, NST };
 #define STAFF_N 12                       /* staff entries at most; the oldest drops off */
 typedef struct {
     int8_t step;                         /* the diatonic step above C4 */
@@ -866,6 +900,8 @@ static struct {
     uint8_t qr_from;                        /* the screen the scan screen came from (PLAY goes back) */
     uint32_t songdone_at;                   /* when the song was finished: the celebration, then the badge */
     uint8_t redraw;
+    uint8_t sc_rec, sc_prev_carol, sc_on;             /* Santa Clause: song, game's song, playing */
+    uint32_t sc_step, sc_next_at;                     /* the song's note clock */
     uint32_t frame;
     char msg[24];                      /* last announcement, drawn as an overlay */
     uint32_t msg_until;
@@ -1208,6 +1244,29 @@ static void bed_update(uint32_t now)
     bed_notes(&bed_bass, BED_BASS, BED_BASS_N, TIM_BASS, 8u, 0.9f, now, 2);
     bed_chord_line(now);
     bed_perc_line(now);
+}
+
+/* --------------------------------------------------------- Santa Clause --- */
+/* Santa Clause is the game's own song, played the way LISTEN plays it: the
+ * selected sound, its note lengths and the MIDI chords behind it. The four
+ * carols are the record selection; no separate band or sample set is used. */
+static void sc_off(void)
+{
+    if (!ui.sc_on) return;
+    ui.sc_on = 0;
+    sched_off();                         /* let the last demo note ring out */
+    ui.carol = ui.sc_prev_carol;         /* the game keeps its own song choice */
+}
+static void sc_tick(uint32_t now)
+{
+    uint32_t played;
+    if (!ui.sc_on || now < ui.sc_next_at) return;
+    played = ui.sc_step % NSONG_NOTES;
+    sched_on(song_note((uint8_t)played), snd_timbre(snd_id()), song_vel((uint8_t)played));
+    sched_chords((uint8_t)played);       /* exactly the demo's own accompaniment */
+    ui.sc_step = (played + 1u) % NSONG_NOTES;
+    ui.sc_next_at = now + song_dur_ms((uint8_t)played);
+    ui.redraw = 1;
 }
 
 static void start_listen(void)
@@ -1577,6 +1636,16 @@ static void input(void)
                     ui.state = ui.qr_from; ui.redraw = 1;
                     app_say(ui.qr_from == ST_TITLE ? APP_NAME : "", "");
                 }
+            } else if (ui.state == ST_SANTA) {
+                if (ui.sc_on) { sc_off(); app_say("STOPPED", ""); }
+                else {
+                    sched_off();
+                    ui.sc_prev_carol = ui.carol;
+                    ui.carol = ui.sc_rec;
+                    ui.sc_on = 1; ui.sc_step = 0; ui.sc_next_at = plat_ms() + 400u;
+                    app_say("PLAYING", CAROL_NAME[ui.carol]);
+                }
+                ui.redraw = 1;
             }
         } else if (k == B_EDIT) {
             sched_off();
@@ -1584,6 +1653,8 @@ static void input(void)
             ui.state = ST_SOUND; ui.redraw = 1; app_say("SOUND", SND_NAME[snd_id()]);
         } else if (k == B_HOME) {
             sched_off();
+            if (ui.state == ST_SANTA) ui.carol = ui.sc_prev_carol;
+            sc_off();                        /* leaving Santa Clause lifts the needle */
             ui.satan = 0;                    /* HOME: Satan Mode ends; a fresh PLAY starts over */
             ui.frosty_melt = 0;              /* the turn is over: Frosty is whole again */
             ui.state = ST_TITLE; ui.redraw = 1; app_say(APP_NAME, "");
@@ -1602,8 +1673,12 @@ static void input(void)
                 show_badge(ui.state, ui.carol, (uint8_t)(lv ? lv : 1u));
             }
         } else if (k == B_SEQ && ui.state == ST_TITLE) {
-            snd_stop();                    /* SEQ replays from the top, even mid-intro */
-            snd_play_id(SND_CLIP_INTRO); /* Santa's intro voice, from the title screen only */
+            sched_off();
+            sc_off();
+            ui.sc_prev_carol = ui.carol;
+            ui.sc_rec = ui.carol;
+            ui.state = ST_SANTA; ui.redraw = 1;
+            app_say("SANTA CLAUSE", CAROL_NAME[ui.sc_rec]);
         } else if (k == B_GLO) {
             set.rsv[0] = (uint8_t)((set.rsv[0] + 1u) % NMODES);
             set_dirty = 1;
@@ -1646,6 +1721,15 @@ static void input(void)
             t = ((t % NTEMPO) + NTEMPO) % NTEMPO;
             set.grain = (uint8_t)t; set_dirty = 1;
             app_say("TEMPO", TEMPO_NAME[set.grain]);
+        } else if (ui.state == ST_SANTA) {
+            if (k == EN_PRESET) {
+                sc_off();
+                ui.sc_rec = (uint8_t)((ui.sc_rec + e + NCAROLS) % NCAROLS);
+                ui.carol = ui.sc_rec;
+                app_say(CAROL_NAME[ui.sc_rec], "");
+            } else if (k == EN_K1) sc_knob_turn(ui.sc_rec, 0u, e);
+            else if (k == EN_K2) sc_knob_turn(ui.sc_rec, 1u, e);
+            else if (k == EN_K3) sc_knob_turn(ui.sc_rec, 2u, e);
         }
     }
     if (keys != ui.keys || btn != ui.btn)
@@ -2702,11 +2786,12 @@ static void draw_content(void)
         ttext(126, 120, &FONT_XS, "TURN SELECT", C_GRAY);
 if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second */
             ttext(10, 140, &FONT_S, "PRESS PLAY", RGB(120, 255, 140));
-        /* SAVE box: what SAVE keeps. */
-        draw_frame(6, 162, 150, 62, 1);
-        ttext(14, 170, &FONT_XS, "KEEP SCORE", C_HEADER);
-        ttext(14, 186, &FONT_S, "PRESS SAVE TO", C_WHITE);
-        ttext(14, 202, &FONT_S, "KEEP PROGRESS", C_WHITE);
+        /* SANTA CLAUSE card: the record player, and what SAVE keeps. */
+        draw_frame(6, 162, 150, 70, 1);
+        ttext(14, 170, &FONT_XS, "SANTA CLAUSE", C_HEADER);
+        ttext(14, 186, &FONT_XS, "PRESS SEQ TO", C_WHITE);
+        ttext(14, 198, &FONT_XS, "PLAY RECORDS", C_WHITE);
+        ttext(14, 210, &FONT_XS, "SAVE: KEEP SCORE", C_GRAY);
         frosty(198, 234, ui.frame);       /* over the boxes, so he stands in front of the SONG box's corner */
         break;
     }
@@ -2869,6 +2954,30 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         frosty(198, 234, ui.frame);       /* top layer: over the text */
         break;
     }
+    case ST_SANTA: {
+        char n[8];
+        draw_frame(10, 32, 220, 110, 1);
+        {
+            int32_t hw = ttext(0, -5000, &FONT_B, "SANTA CLAUSE", C_HEADER);
+            ttext((240 - hw) / 2, 38, &FONT_B, "SANTA CLAUSE", C_HEADER);
+        }
+        ttext(18, 64, &FONT_S, CAROL_NAME[ui.sc_rec], C_WHITE);
+        {
+            uint8_t t = set.grain < NTEMPO ? set.grain : TEMPO_1X;
+            ttext(158, 66, &FONT_XS, TEMPO_NAME[t], C_GRAY);
+        }
+        int_text(sc_knob_get(ui.sc_rec, 0u), n); ttext(18, 88, &FONT_XS, "K1 FILTER", C_GRAY);
+        ttext(104, 88, &FONT_XS, n, C_WHITE);
+        int_text(sc_knob_get(ui.sc_rec, 1u), n); ttext(18, 100, &FONT_XS, "K2 WOBBLE", C_GRAY);
+        ttext(104, 100, &FONT_XS, n, C_WHITE);
+        int_text(sc_knob_get(ui.sc_rec, 2u), n); ttext(18, 112, &FONT_XS, "K3 DUST", C_GRAY);
+        ttext(104, 112, &FONT_XS, n, C_WHITE);
+        ttext(18, 124, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
+        ttext(110, 124, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
+        santa_spr(198, 234, ui.sc_step / 4u + ui.frame / 8u);   /* he waves with the record */
+        frosty(146, 234, ui.frame + ui.sc_step / 2u);           /* and Frosty bobs beside him */
+        break;
+    }
     default:
         break;
     }
@@ -2935,6 +3044,7 @@ void app_ui_init(void)
     ui.keys = touch_keys();              /* held inputs at boot are not fresh presses */
     ui.btn = plat_buttons();
     ui.st_n = 0; ui.st_pos = 0;
+    ui.sc_rec = ui.carol; ui.sc_prev_carol = ui.carol; ui.sc_on = 0; ui.sc_step = 0;
     ui.redraw = 1;
     snd_play_id(SND_CLIP_INTRO);         /* Santa's intro voice, once at boot on the title screen */
     app_say(APP_NAME, "");
@@ -2952,6 +3062,13 @@ void app_frame(void)
     amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_RESULT || ui.state == ST_SONGDONE
                          || ui.state == ST_SOUND || ui.state == ST_SCAN);
     bed_update(plat_ms());
+    if (ui.state == ST_SANTA && ui.sc_on) sc_tick(plat_ms());
+    else sc_off();
+    sc_active = (uint8_t)(ui.state == ST_SANTA && ui.sc_on);
+    sc_rec_now = ui.sc_rec;
+    sc_filter = sc_knob_get(ui.sc_rec, 0u);
+    sc_wobble = sc_knob_get(ui.sc_rec, 1u);
+    sc_dust = sc_knob_get(ui.sc_rec, 2u);
     if (ann_on())
         ann_tick(plat_ms());
     if (ui.redraw) {
@@ -2992,6 +3109,12 @@ int app_expect(const char *what, int *got)
     }
     else if (!strcmp(what, "tempo")) *got = (int)(set.grain < NTEMPO ? set.grain : TEMPO_1X);
     else if (!strcmp(what, "ambient")) *got = (int)amb_want;
+    else if (!strcmp(what, "sc_rec")) *got = (int)ui.sc_rec;
+    else if (!strcmp(what, "sc_playing")) *got = (int)ui.sc_on;
+    else if (!strcmp(what, "sc_step")) *got = (int)ui.sc_step;
+    else if (!strcmp(what, "sc_k1")) *got = (int)sc_knob_get(ui.sc_rec, 0u);
+    else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);
+    else if (!strcmp(what, "sc_k3")) *got = (int)sc_knob_get(ui.sc_rec, 2u);
     else if (!strcmp(what, "bed_note")) *got = bed_last_note;      /* -1 before the first note */
     else if (!strcmp(what, "bed_pos")) *got = bed_on ? (int)bed_tune.idx : -1;
     else if (!strcmp(what, "bed_wrap")) *got = (int)bed_wraps;
