@@ -2673,7 +2673,7 @@ static void draw_content(void)
         /* PLAY MODE box: the modes as a list; GLO still cycles them, this
          * only shows which is picked (checked + highlighted). The box grows
          * downward to hold the GLO hint below the modes. */
-        draw_frame(6, 32, 106, 102, 1);
+        draw_frame(6, 32, 106, 104, 1);
         ttext(14, 38, &FONT_XS, "PLAY MODE", C_HEADER);
         for (mi = 0; mi < NMODES; mi++) {
             int32_t my = 54 + (int32_t)mi * 16;
@@ -2689,7 +2689,7 @@ static void draw_content(void)
         /* SONG box: the carols as a list; SELECT still cycles them, the red
          * arrow marks the picked one (names match the saved record order).
          * It grows downward to hold the SELECT SONG hint below the list. */
-        draw_frame(118, 32, 116, 102, 1);
+        draw_frame(118, 32, 116, 106, 1);
         ttext(126, 38, &FONT_XS, "SONG:", C_HEADER);
         for (mi = 0; mi < NCAROLS; mi++) {
             int32_t sy = 52 + (int32_t)mi * 14;
@@ -2703,7 +2703,7 @@ static void draw_content(void)
 if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second */
             ttext(10, 140, &FONT_S, "PRESS PLAY", RGB(120, 255, 140));
         /* SAVE box: what SAVE keeps. */
-        draw_frame(6, 162, 150, 56, 1);
+        draw_frame(6, 162, 150, 62, 1);
         ttext(14, 170, &FONT_XS, "KEEP SCORE", C_HEADER);
         ttext(14, 186, &FONT_S, "PRESS SAVE TO", C_WHITE);
         ttext(14, 202, &FONT_S, "KEEP PROGRESS", C_WHITE);
