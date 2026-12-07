@@ -45,15 +45,14 @@ tap PLAY
 wait 60
 expect state 1
 # the staff clears for the turn and writes the demo's notes as they sound:
-# the first at 400 ms (a quarter), the second at 760 ms (a quarter), the third
-# at 1120 ms (a half)
+# at 1.5x the first lands at 400 ms, the second at 640 and the third at 880
 wait 500
 expect state 1
 expect staff_n 1
 expect staff_step 2
 expect staff_len 2         # a quarter
 expect staff_pos 2
-wait 740
+wait 380
 expect state 1
 expect staff_n 3
 expect staff_step 2
@@ -61,7 +60,7 @@ expect staff_len 4         # the last note: a half note
 expect staff_pos 8         # a bar of 4/4 written
 shot staff-listen.png
 # the notes are all E4 (the bottom line): every entry's step is 2
-# (level 1's list ends ~2040 ms after PLAY: 400 + 360 + 360 + 720 + the 200 ms breath)
+# (level 1's list ends ~1360 ms after PLAY at 1.5x)
 wait 1200
 expect state 2
 # YOUR TURN: the staff cleared (the entries here are the player's)
@@ -113,14 +112,13 @@ expect staff 1
 tap PLAY
 wait 60
 expect state 1
-# the notes land at 400, 940 and 1120 ms (durations 3, 1, 2 eighths); the turn
-# begins ~1480 ms, so the checks sit in those windows
-wait 950
+# at 1.5x the notes land at 400, 760 and 880 ms; the turn begins ~1120 ms
+wait 700
 expect staff_n 2
 expect staff_step 5
 expect staff_sharp 1
 expect staff_len 1         # the second note: an eighth, with a flag
-wait 300
+wait 150
 expect staff_n 3
 expect staff_step 5
 expect staff_sharp 0

@@ -91,7 +91,7 @@ With the staff on, it draws under the boxes on the game screens:
 | LFO | Show the badge: a QR code on the screen that opens the badge page on a phone (the carol and the level are in the address). On the HOME screen it is the song's best level, after a level the level just cleared. PLAY goes back. After a whole song the badge comes on its own: it is the trophy for the song. |
 | GLO | Cycle the play mode: EASY, MEDIUM, HARD. The mode is shown at the top of every screen. |
 | FX | Cycle the MIDI mode: `OUT`, `IN`, `BOTH`, `OFF` (the screen reader says MIDI OUT, MIDI IN, MIDI BOTH or MIDI OFF). `OUT` sends the keys' notes over USB and Bluetooth, `IN` takes the notes a phone or a computer sends over Bluetooth, `BOTH` does the two. A modal shows the new mode for two seconds, and the mode itself stays in the lower-left corner (see MIDI over Bluetooth, below). The mode is kept with SAVE. |
-| EDIT | Open SELECT SOUND: turn PRESET to change the sound (BELLS, CHOIR, KAZOO, PIANO, FLUTE, SAX), turn ALGO to set the demo speed (1x, 1.25x, 1.5x), play keys to audition, PLAY to finish. Both choices are kept with SAVE. |
+| EDIT | Open SELECT SOUND: turn PRESET to change the sound (BELLS, CHOIR, KAZOO, PIANO, FLUTE, SAX), turn ALGO to set the demo speed (1x, 1.25x, 1.5x; 1.5x by default), play keys to audition, PLAY to finish. Both choices are kept with SAVE. |
 | MASTER | Volume. This is the only volume control — sound is always on. |
 | SEQ | On the title screen only: play Santa's intro voice. |
 | OCT−, OCT+ | Unassigned in this game; they do nothing. |

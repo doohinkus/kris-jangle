@@ -36,7 +36,7 @@
  * (settings_defaults); a save that already holds a mode keeps it. */
 enum { MODE_EASY = 0, MODE_MEDIUM, MODE_HARD, NMODES };
 static const char *const MODE_NAME[NMODES] = {"EASY", "MEDIUM", "HARD"};
-/* Demo speed: the dead grain byte holds it, so old saves stay at 1x. */
+/* Demo speed: the dead grain byte holds it; fresh saves start at 1.5x. */
 enum { TEMPO_1X, TEMPO_125, TEMPO_15, NTEMPO };
 static const char *const TEMPO_NAME[NTEMPO] = {"1x", "1.25x", "1.5x"};
 
@@ -692,7 +692,7 @@ static void settings_defaults(void)
     set.rsv[0] = MODE_MEDIUM; set.rsv[1] = MIDI_OUT;
     set.snd = SND_PIANO;
     set.env_a = 25u; set.env_d = 50u; set.env_r = 50u;
-    set.grain = TEMPO_1X;                /* the dead grain byte: demo speed, 1x by default */
+    set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default */
     set.staff = 1u;                      /* the staff comes on with the game */
 }
 static int load_settings_v3_upgrade(void);  /* defined below: CCR3 -> CCR4 */

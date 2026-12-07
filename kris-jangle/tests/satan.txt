@@ -82,7 +82,7 @@ expect devil_frame 0
 # the lose sting and the jeer play backwards (~4.1 s + ~4.9 s), then the
 # reversed LISTEN: PLAY skips the sounds (checked at the end, from a fresh
 # Satan Mode, so the full sounds run here)
-wait 10000
+wait 9000                                # the faster reversed demo starts sooner
 expect state 1
 wait 3000
 expect state 2

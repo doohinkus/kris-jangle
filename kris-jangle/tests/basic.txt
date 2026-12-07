@@ -56,7 +56,7 @@ wait 2300
 expect state 2
 expect len 3
 expect ambient 0                         # the pad gives way while you play
-expect tempo 0                           # the old default: 1x demo speed
+expect tempo 2                           # the default is now 1.5x demo speed
 # EASY: the first key to press (64 -> key 11) shows as the steady mid-level key
 expect mid 11
 # idle: hesitating never counts as a miss and never reaches GRUMP;

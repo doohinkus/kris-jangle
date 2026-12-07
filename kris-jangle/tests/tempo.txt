@@ -1,10 +1,11 @@
 # Demo tempo in the host simulator: tools/build.py kris-jangle --host, then
 #   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/tempo.txt kris-jangle/build/host
 # The ALGO knob on the sound page cycles the demo speed 1x -> 1.25x -> 1.5x.
-# It lives in the settings' old grain byte, so it survives a save and reboot.
+# Fresh saves start at 1.5x; the chosen speed lives in the settings' old grain
+# byte, so it survives a save and reboot.
 wait 800
 expect state 0
-expect tempo 0                           # old saves and fresh ones start at 1x
+expect tempo 2                           # fresh saves start at 1.5x
 expect ambient 1
 tap EDIT
 wait 60
@@ -12,26 +13,35 @@ expect state 6
 expect ambient 1                         # the bed plays on the sound page too
 turn ALGO 1
 wait 60
-expect tempo 1
+expect tempo 0
 turn ALGO 1
 wait 60
-expect tempo 2
+expect tempo 1
 tap SAVE
 wait 60
 reboot
 wait 800
-expect tempo 2                           # kept through a reboot
-# Jingle Bells level 1: 400 + 1440 ms at 1x, 400 + 960 ms at 1.5x
+expect tempo 1                           # 1.25x kept through a reboot
+# Turn once more to 1.5x and time Jingle Bells level 1:
+# 400 + 1440 ms at 1x, 400 + 960 ms at 1.5x.
 turn SELECT -1
 wait 60
 expect carol 0
+tap EDIT
+wait 60
+turn ALGO 1
+wait 60
+expect tempo 2
+tap PLAY
+wait 60
+expect state 0
 tap PLAY
 wait 60
 expect state 1
 expect ambient 0
 wait 1500
 expect state 2                           # the faster demo is over by ~1.4 s
-# back to 1x: the same demo needs ~1.84 s, so it is still listening at 1.5 s
+# Back to 1x: the same demo needs ~1.84 s, so it is still listening at 1.5 s.
 tap HOME
 wait 60
 tap EDIT
