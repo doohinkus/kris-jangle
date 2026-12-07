@@ -14,6 +14,7 @@
 #include "sprite_data.h"
 #include "chord_data.h"
 #include "qr_data.h"
+#include "bed_data.h"
 
 #define SET_MAGIC 0x43435235u            /* "CCR5": 4-carol settings/scores + the staff byte */
 #define SET_MAGIC_V4 0x43435234u         /* "CCR4": pre-staff 4-carol record (upgraded below) */
@@ -240,14 +241,17 @@ static const uint8_t CAROLS[NCAROLS][NPHRASES][PHRASE_LEN] = {
 static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS", "MERRILY ON HIGH", "O CHRISTMAS TREE"};
 
 /* ------------------------------------------------------------------ voice --- */
-/* TIM_PAD and TIM_BACKBELL are internal: the soft arrangement behind the
- * demo, not sounds the selector can pick. */
-enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, TIM_PAD, TIM_BACKBELL, NTIM };
+/* TIM_PAD and TIM_BACKBELL back the demo; TIM_BASS, TIM_KICK and TIM_SHAKER
+ * are the bed's own synth pieces. None are sounds the selector can pick. */
+enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, TIM_PAD, TIM_BACKBELL,
+       TIM_BASS, TIM_KICK, TIM_SHAKER, NTIM };
 typedef struct {
     int32_t note;                        /* -1 = idle */
     float phase, mphase, level, age, vel;
     float rel_age;                       /* age when a scheduled release began */
     uint8_t timbre, held, releasing;     /* releasing: ringing out, not held */
+    uint8_t bed;                         /* 0: none, 1: fading out, 2: a bed note */
+    float bed_hold, bed_gain;            /* seconds it sounds, and its share of the bed's level */
     /* Sample playback (TIM_PIANO/FLUTE/SAX): the resource clip's bytes, with
      * a Q16 position stepping by pitch. s_step 0 and s_data 0 = synth fallback. */
     const uint8_t *s_data;
@@ -270,12 +274,16 @@ static uint8_t snd_timbre(uint8_t id)
 }
 static float gain_now;
 
-/* The quiet pad under the resting screens: three sines (C3/G3/E4), a slow
- * tremolo, and a smoothed gain so entering a screen or a note never clicks.
- * app_frame sets the wish; the audio interrupt reads it. */
+/* The waiting screens want the background carol (bed_data.h, made from
+ * tracks/silent-night.txt). app_frame sets the wish and runs the sequencer;
+ * this stays as a flag because the host test's `ambient` key reports it. */
 static volatile uint8_t amb_want;
-static float amb_gain, amb_age, amb_ph[3];
-static const float AMB_INC[3] = {130.8128f / 44100.0f, 195.9977f / 44100.0f, 329.6276f / 44100.0f};
+#define BED_LEVEL 0.10f                  /* the bed sits well behind a played note */
+static uint32_t bed_noise;               /* the shaker's deterministic noise source */
+static uint32_t bed_cycle_at;            /* when the current tune-and-rest cycle began */
+static volatile float bed_env_target;    /* set by the frame loop */
+static float bed_env;                    /* eased per audio sample in app_render */
+static void bed_off(void);
 
 static float note_inc(int32_t note) { return 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f; }
 
@@ -326,7 +334,8 @@ static uint32_t ratio_q16(int32_t d)
     }
 }
 
-static void voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
+/* Returns the voice used, so the background carol can tag its own notes. */
+static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
 {
     uint32_t i, best = 0;
     float oldest = -1.0f;
@@ -343,6 +352,9 @@ static void voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
     voices[best].timbre = timbre;
     voices[best].held = held;
     voices[best].releasing = 0;
+    voices[best].bed = 0;
+    voices[best].bed_hold = 0.0f;
+    voices[best].bed_gain = 1.0f;
     /* Sample setup for the sampled timbres; missing clip = synth fallback. */
     voices[best].s_data = 0;
     voices[best].s_idx = 0;
@@ -362,6 +374,7 @@ static void voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
                 voices[best].s_step = 1;
         }
     }
+    return (int)best;
 }
 /* A scheduled demo note rings out instead of being cut by the next note:
  * its envelope keeps decaying in app_render (extra release factor there),
@@ -506,25 +519,6 @@ static float snd_next(void)   /* next sample at the output rate, or 0 when done 
     return (a + (b - a) * f) / 128.0f * 0.75f;
 }
 
-/* The bed's three sines and their tremolo, at a level that stays behind the
- * melody. Active notes and clips duck it to a third, smoothed with the fade. */
-static float amb_next(uint8_t active)
-{
-    float v = 0.0f, target = amb_want ? (active ? 0.008f : 0.025f) : 0.0f;
-    uint32_t i;
-    amb_gain += (target - amb_gain) * 0.00025f;       /* ~90 ms: no click on a state change */
-    if (amb_gain < 0.0001f)
-        return 0.0f;
-    amb_age += 1.0f / 44100.0f;
-    if (amb_age > 628.3185f) amb_age -= 628.3185f;    /* 200 pi: keep sin accurate for hours */
-    for (i = 0; i < 3u; i++) {
-        amb_ph[i] += AMB_INC[i];
-        if (amb_ph[i] >= 1.0f) amb_ph[i] -= 1.0f;
-        v += fm_sinf(amb_ph[i] * 6.2831853f);
-    }
-    return v * (0.85f + 0.15f * fm_sinf(amb_age * 2.0f)) * amb_gain;
-}
-
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, v;
@@ -533,7 +527,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     float rlim = 0.05f + 50.0f * 0.0145f;                      /* fixed RELEASE (the old default 50 => 0.775 s) */
     for (i = 0; i < n; i++) {
         float s = 0.0f;
-        uint8_t active = 0;
+        bed_env += (bed_env_target - bed_env) * 0.001f;   /* ~23 ms: a smooth fade, not 60 Hz steps */
         for (v = 0; v < NVOICES; v++) {
             voice_t *vc = &voices[v];
             float env, w, vs = 0.0f, rel = 1.0f, ramp;
@@ -541,7 +535,6 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 vc->level *= 0.999f;
                 continue;
             }
-            active = 1;                    /* a voice sounds: duck the bed under it */
             vc->age += 1.0f / 44100.0f;
             if (vc->releasing) {           /* ring-out: RELEASE sets the audible tail */
                 float ra = vc->age - vc->rel_age;
@@ -625,6 +618,31 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                           * 0.014f * vc->vel * ramp;
                     break;
                 }
+                case TIM_BASS: {               /* the bed's plucked low string: sine plus a quiet octave */
+                    float env = fm_exp2f(-vc->age * 2.8f);
+                    vs += (fm_sinf(vc->phase * 6.2831853f)
+                           + 0.18f * fm_sinf(vc->phase * 2.0f * 6.2831853f))
+                          * env * 0.16f * vc->vel * ramp;
+                    break;
+                }
+                case TIM_KICK: {               /* a short drum: the pitch falls away under the hit */
+                    float f = 44.0f + 95.0f * fm_exp2f(-vc->age * 26.0f);
+                    vc->phase -= w;            /* replace the note's steady phase step */
+                    vc->phase += f / 44100.0f;
+                    if (vc->phase >= 1.0f) vc->phase -= 1.0f;
+                    vs += fm_sinf(vc->phase * 6.2831853f)
+                          * fm_exp2f(-vc->age * 19.0f) * 0.26f * vc->vel * ramp;
+                    break;
+                }
+                case TIM_SHAKER: {             /* high-passed noise, a dry tick that dies at once */
+                    float nz, hp;
+                    bed_noise = bed_noise * 1664525u + 1013904223u;
+                    nz = (float)(bed_noise >> 16) / 32768.0f - 1.0f;
+                    hp = nz - vc->mphase;
+                    vc->mphase = nz;
+                    vs += hp * fm_exp2f(-vc->age * 30.0f) * 0.10f * vc->vel * ramp;
+                    break;
+                }
                 default: {                     /* kazoo: triangle-ish, detuned, wobble, harmonic bite */
                     float p = vc->phase + 0.004f * fm_sinf(vc->age * 40.0f);
                     vs += (4.0f * fm_fabsf(p - 0.5f) - 1.0f) * ramp * 0.38f * vc->vel;
@@ -633,9 +651,17 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 }
                 }
             }
+            if (vc->bed == 2u) {
+                /* A bed note lasts its written length, then leaves a gap:
+                 * that silence is the rhythm, not a ringing-overlap blur. */
+                float a = vc->age, h = vc->bed_hold, fade = 0.06f;
+                float env = a < h - fade ? 1.0f : (a < h ? (h - a) / fade : 0.0f);
+                if (env <= 0.0f) { vc->note = -1; vc->bed = 0; continue; }
+                vs *= env;
+            }
+            if (vc->bed) vs *= BED_LEVEL * vc->bed_gain * bed_env;   /* behind the game, breathing */
             s += vs * rel;
         }
-        s += amb_next((uint8_t)(active || snd_on));   /* the bed ducks under voices and clips */
         s += snd_next();                   /* recorded sounds (Santa/SFX), through the same gain */
         s = fm_tanhf(s * 2.2f) * 0.62f;    /* soft-clip: louder without harsh clipping when voices stack */
         gain_now += (gain - gain_now) * 0.004f;   /* ~6 ms: MASTER answers at once, no click */
@@ -648,7 +674,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)
 {
     uint32_t i;
-    amb_want = 0; amb_gain = 0.0f;        /* silence everything before the flash is rewritten */
+    amb_want = 0;                         /* silence everything before the flash is rewritten */
+    bed_off();
     snd_stop();                          /* a resource write may be coming: the region stops sounding */
     for (i = 0; i < NVOICES; i++)
         voices[i].note = -1;
@@ -1029,6 +1056,158 @@ static void sched_chords(uint8_t idx)
         if (pitch)
             voice_one_shot(pitch, i ? 26u : 30u, i ? TIM_PAD : TIM_BACKBELL);
     }
+}
+
+/* ------------------------------------------------------ background carol --- */
+/* A quiet, original arrangement of Silent Night on the waiting screens, made
+ * from tracks/silent-night.txt into bed_data.h. Four cursors walk the tune,
+ * bass, chords and percussion in eighths; the loop restarts each time the game
+ * comes back to a waiting screen. Chords use the piano sample already in the
+ * resource region; the bass and drums are small C synths. Bed notes use their
+ * own tagged voices, so stopping the bed never cuts a game note. */
+typedef struct {
+    uint32_t idx;                        /* the next entry of its track */
+    uint32_t next_at;                    /* when that entry sounds (ms) */
+} bed_line_t;
+static bed_line_t bed_tune, bed_bass, bed_chord, bed_perc;
+static uint8_t bed_on;
+static int bed_last_note = -1, bed_bass_note = -1;   /* for tests */
+static int bed_chord_idx;                            /* for tests */
+static uint32_t bed_hits, bed_wraps;                 /* percussion hits, loops */
+
+static void bed_voice(int32_t note, uint32_t vel, uint8_t timbre, float hold, float gain)
+{
+    int i = voice_on(note, vel, timbre, 0);
+    if (i >= 0) {
+        voices[i].bed = 2;
+        voices[i].bed_hold = hold;
+        voices[i].bed_gain = gain;
+    }
+}
+
+static void bed_off(void)
+{
+    uint32_t i;
+    if (!bed_on) return;
+    bed_on = 0;
+    for (i = 0; i < NVOICES; i++) {
+        voice_t *vc = &voices[i];
+        if (!vc->bed) continue;
+        vc->bed = 1;                     /* still audible, but no longer a live bed note */
+        if (vc->note >= 0) {
+            vc->releasing = 1;
+            vc->held = 0;
+            vc->rel_age = vc->age - 0.72f;   /* a short fade, never a cut */
+        }
+    }
+}
+
+static void bed_start(uint32_t now)
+{
+    bed_tune.idx = 0; bed_tune.next_at = now;
+    bed_bass.idx = 0; bed_bass.next_at = now;
+    bed_chord.idx = 0; bed_chord.next_at = now;
+    bed_perc.idx = 0; bed_perc.next_at = now;
+    bed_on = 1;
+    bed_cycle_at = now;
+    bed_env = 0.0f; bed_env_target = 0.0f;   /* every return to a waiting screen fades in */
+    bed_last_note = -1; bed_bass_note = -1; bed_chord_idx = 0;
+    bed_hits = 0; bed_wraps = 0;
+}
+
+static void bed_notes(bed_line_t *line, const uint8_t (*track)[2], uint32_t n,
+                      uint8_t timbre, uint32_t vel, float gain, uint32_t now, uint8_t kind)
+{
+    uint32_t guard = 0;
+    if (now > line->next_at + 2u * BED_STEP_MS)
+        line->next_at = now;             /* a reboot or a long pause: resync, no burst */
+    while (now >= line->next_at && guard++ < 32u) {
+        uint32_t note = track[line->idx][0];
+        uint32_t len = track[line->idx][1];
+        if (note != BED_REST)
+            bed_voice((int32_t)note, vel, timbre,
+                      (float)(len * BED_STEP_MS) / 1000.0f * 0.82f, gain);   /* 18% gap */
+        if (kind == 1u)
+            bed_last_note = note == BED_REST ? 0 : (int)note;
+        else if (kind == 2u)
+            bed_bass_note = note == BED_REST ? 0 : (int)note;
+        line->idx++;
+        if (line->idx >= n) line->idx = 0;
+        line->next_at += len * BED_STEP_MS;
+    }
+}
+
+static void bed_chord_line(uint32_t now)
+{
+    uint32_t guard = 0, i;
+    if (now > bed_chord.next_at + 2u * BED_STEP_MS)
+        bed_chord.next_at = now;
+    while (now >= bed_chord.next_at && guard++ < 16u) {
+        uint32_t len = BED_CHORDS[bed_chord.idx][3];
+        for (i = 0; i < 3u; i++)          /* a soft triad, stabbed at the bar's start */
+            bed_voice(BED_CHORDS[bed_chord.idx][i], 4u, TIM_PIANO, 0.34f, 0.10f);
+        bed_chord_idx = (int)bed_chord.idx;
+        bed_chord.idx++;
+        if (bed_chord.idx >= BED_CHORDS_N) bed_chord.idx = 0;
+        bed_chord.next_at += len * BED_STEP_MS;
+    }
+}
+
+static void bed_perc_line(uint32_t now)
+{
+    uint32_t guard = 0;
+    if (now > bed_perc.next_at + 2u * BED_STEP_MS)
+        bed_perc.next_at = now;
+    while (now >= bed_perc.next_at && guard++ < 32u) {
+        uint8_t kick = BED_KICK[bed_perc.idx], shaker = BED_SHAKER[bed_perc.idx];
+        if (kick) { bed_voice(36, 8u + 2u * kick, TIM_KICK, 0.16f, 0.20f); bed_hits++; }
+        if (shaker) { bed_voice(42, 5u + shaker, TIM_SHAKER, 0.10f, 0.60f); bed_hits++; }
+        bed_perc.idx++;
+        if (bed_perc.idx >= BED_STEPS) bed_perc.idx = 0;
+        bed_perc.next_at += BED_STEP_MS;
+    }
+}
+
+static void bed_update(uint32_t now)
+{
+    uint8_t want = amb_want;
+    uint32_t loop_ms = BED_STEPS * BED_STEP_MS;
+    uint32_t cycle_ms = loop_ms + BED_PAUSE_MS;
+    uint32_t elapsed;
+    if (want && snd_on) want = 0;        /* Santa's intro, the reward clip */
+    if (want && ui.state == ST_RESULT && ui.clear_idx < 8u) want = 0;   /* LEVEL CLEAR */
+    if (want && ui.state == ST_SONGDONE && ui.jingle_idx < 255u) want = 0;  /* fallback jingle */
+    if (!want) {
+        bed_off();
+        return;
+    }
+    if (!bed_on) bed_start(now);
+    elapsed = now - bed_cycle_at;
+    if (elapsed >= cycle_ms) {
+        uint32_t cycles = elapsed / cycle_ms;
+        bed_cycle_at += cycles * cycle_ms;
+        elapsed -= cycles * cycle_ms;
+        bed_wraps += cycles;
+        /* a new cycle: same tune from the top, starting at the new fade-in */
+        bed_tune.idx = 0; bed_tune.next_at = bed_cycle_at;
+        bed_bass.idx = 0; bed_bass.next_at = bed_cycle_at;
+        bed_chord.idx = 0; bed_chord.next_at = bed_cycle_at;
+        bed_perc.idx = 0; bed_perc.next_at = bed_cycle_at;
+    }
+    if (elapsed >= loop_ms) {
+        bed_env_target = 0.0f;           /* the rest: no new notes, and silence */
+        return;
+    }
+    if (elapsed < BED_FADE_IN_MS)
+        bed_env_target = (float)elapsed / (float)BED_FADE_IN_MS;
+    else if (elapsed > loop_ms - BED_FADE_OUT_MS)
+        bed_env_target = (float)(loop_ms - elapsed) / (float)BED_FADE_OUT_MS;
+    else
+        bed_env_target = 1.0f;
+    bed_notes(&bed_tune, BED_TUNE, BED_TUNE_N, TIM_PIANO, 12u, 1.0f, now, 1);
+    bed_notes(&bed_bass, BED_BASS, BED_BASS_N, TIM_BASS, 8u, 0.9f, now, 2);
+    bed_chord_line(now);
+    bed_perc_line(now);
 }
 
 static void start_listen(void)
@@ -2765,12 +2944,14 @@ void app_frame(void)
 {
     ui.frame++;
     ui.redraw = 1;                       /* sprites animate every frame */
-    /* The bed plays on the screens where the game waits for you, and gives
-     * way while a phrase is being demonstrated or played. */
-    amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_RESULT || ui.state == ST_SONGDONE
-                         || ui.state == ST_SOUND || ui.state == ST_SCAN);
     input();
     tick_game();
+    /* The bed plays on the screens where the game waits for you, and gives
+     * way while a phrase is being demonstrated or played. Computed after
+     * input, so a state change silences it on this frame, not the next. */
+    amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_RESULT || ui.state == ST_SONGDONE
+                         || ui.state == ST_SOUND || ui.state == ST_SCAN);
+    bed_update(plat_ms());
     if (ann_on())
         ann_tick(plat_ms());
     if (ui.redraw) {
@@ -2811,6 +2992,21 @@ int app_expect(const char *what, int *got)
     }
     else if (!strcmp(what, "tempo")) *got = (int)(set.grain < NTEMPO ? set.grain : TEMPO_1X);
     else if (!strcmp(what, "ambient")) *got = (int)amb_want;
+    else if (!strcmp(what, "bed_note")) *got = bed_last_note;      /* -1 before the first note */
+    else if (!strcmp(what, "bed_pos")) *got = bed_on ? (int)bed_tune.idx : -1;
+    else if (!strcmp(what, "bed_wrap")) *got = (int)bed_wraps;
+    else if (!strcmp(what, "bed_bass_note")) *got = bed_on ? bed_bass_note : -1;
+    else if (!strcmp(what, "bed_chord")) *got = bed_on ? bed_chord_idx : -1;
+    else if (!strcmp(what, "bed_hits")) *got = bed_on ? (int)bed_hits : -1;
+    else if (!strcmp(what, "bed_env")) *got = (int)(bed_env_target * 1000.0f);
+    else if (!strcmp(what, "bed_rest"))
+        *got = bed_on && (plat_ms() - bed_cycle_at) >= BED_STEPS * BED_STEP_MS;
+    else if (!strcmp(what, "bed_voices")) {
+        uint32_t i, n = 0;
+        for (i = 0; i < NVOICES; i++)
+            if (voices[i].bed == 2u && voices[i].note >= 0) n++;
+        *got = (int)n;
+    }
     else if (!strcmp(what, "frosty")) *got = (int)ui.frosty_melt;   /* how far Frosty has melted */
     else if (!strcmp(what, "satan")) *got = (int)ui.satan;
     else if (!strcmp(what, "devil_frame"))
@@ -2853,8 +3049,10 @@ int app_expect(const char *what, int *got)
         uint32_t i; *got = -1;
         /* a releasing voice is a fading tail (demo/bass ring-out), not a note */
         for (i = 0; i < NVOICES; i++)
-            if (voices[i].note >= 0 && !voices[i].releasing
-                && voices[i].timbre != TIM_PAD && voices[i].timbre != TIM_BACKBELL) {
+            if (voices[i].note >= 0 && !voices[i].releasing && !voices[i].bed
+                && voices[i].timbre != TIM_PAD && voices[i].timbre != TIM_BACKBELL
+                && voices[i].timbre != TIM_BASS && voices[i].timbre != TIM_KICK
+                && voices[i].timbre != TIM_SHAKER) {
                 *got = (int)voices[i].note; break;
             }
     }

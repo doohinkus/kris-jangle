@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (C) 2026 Charles Vestal
+# A quiet, original arrangement of Silent Night (Franz Gruber, 1818, public
+# domain) for the waiting screens. Three keeps time in 3/4: six eighth-notes
+# to a bar. "G4:2" is a G4 lasting two eighths, "-:2" a rest, "|" a readable
+# bar line the generator ignores. The tune is the traditional melody; the
+# bass, chords and percussion are this arrangement's own. Edit this file,
+# then run python3 tools/gen_bed.py.
+name SILENT NIGHT
+tempo 72
+beats 6
+bars 8
+fade_in 2000                              # ms to reach the playing level
+fade_out 2000                             # ms to fade down at the loop's end
+pause 4000                                # ms of silence before the next loop
+tune G4:2 A4:1 G4:1 E4:2 | G4:2 A4:1 G4:1 E4:2 | D5:3 D5:1 B4:2 | C5:2 D5:2 E5:2 | E5:2 E5:2 D5:2 | B4:2 B4:2 D5:2 | C5:2 A4:2 F4:2 | G4:2 E4:2 C4:2
+bass C3:2 -:4 | C3:2 -:4 | G2:2 -:4 | C3:2 -:4 | A2:2 -:4 | E3:2 -:4 | F2:2 -:4 | C3:2 -:4
+chords C:6 C:6 G:6 C:6 | Am:6 Em:6 F:6 C:6
+kick 1.....|1.....|1.....|1.....|1.....|1.....|1.....|1.....
+shaker ..1..1|..1..1|..1..1|..1..1|..1..1|..1..1|..1..1|..1..1

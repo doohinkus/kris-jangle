@@ -7,9 +7,11 @@ the first 3 notes, and each level adds 3 more on top of all the notes
 before, so level 11 is the whole 32-note song. Accurate notes earn 100
 points each plus 25 for every note in a row (to a cap of 200), a clean level
 adds 250 and a flawless turn another 100; beating your best for the carol is
-called out too. A quiet chord sits under the waiting screens; while the
-carol is demonstrated the carol's own chords play softly behind it, but your
-own turn is just the sound you picked. Three misses sends you to Grump
+called out too. A quiet, original arrangement of Silent Night plays softly
+under the waiting screens — piano melody and chords, a plucked bass and light
+percussion. It fades in, fades out at the end of its 20-second tune and rests
+for four seconds before starting again. While the carol is demonstrated the carol's own chords
+play softly behind it, but your own turn is just the sound you picked. Three misses sends you to Grump
 Mode — a recorded jeer from the Grump — before you retry the level. The
 third Grump visit in one song is Satan Mode: his sounds play backwards,
 the level's demo plays backwards, and you replay it backwards. Clear it

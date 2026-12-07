@@ -28,6 +28,15 @@ selected sound. Three misses → Grump Mode; the third Grump visit in one
 song → Satan Mode, where the level plays backwards and you replay it
 backwards; finish level 11 and PLAY offers the next song.
 
+On the screens where the game waits for you, a quiet, original arrangement
+of Silent Night plays softly in the background instead of a pad: piano melody
+and chords, a plucked synth bass and light percussion. Each 20-second pass
+fades in over 2 seconds, fades out at its end and rests for 4 seconds before
+beginning again. It stops for the demo, your turn and the success phrases.
+Edit `tracks/silent-night.txt` (including the fade and pause headers) and
+re-run `tools/gen_bed.py` to change the tune; no audio clip or flash layout
+changes are needed.
+
 LFO shows the badge: a QR code on the FM-1's screen that opens a page
 on the phone with the carol and the level in the address. The page is the
 game's own world — the dusk sky in its ten bands, the chunky face (its
@@ -53,7 +62,8 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `app.c` | The game: carol data, six-voice engine (bells/choir/kazoo/piano/flute/sax), screens, saving |
 | `fm1.toml` | Build and site settings |
 | `words.tsv` | Screen-reader words |
-| `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the quiet pad on the waiting screens, saving, three misses → Grump Mode |
+| `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the waiting-screen bed flag, saving, three misses → Grump Mode |
+| `tests/bed.txt` | The background carol: it waits out Santa's intro and the LEVEL CLEAR phrase, stops for LISTEN/YOUR TURN, returns on RESULT, wraps its 20-second loop, and is audible in a captured WAV |
 | `tests/tempo.txt` | The sound page's ALGO knob cycles 1x/1.25x/1.5x demo speed, kept with SAVE, and the faster demo really finishes sooner |
 | `tests/melt.txt` | Frosty melts as you miss: one miss slumps him, two leave him a puddle, a new turn puts him back together |
 | `tests/satan.txt` | Satan Mode: the third Grump visit, the level's demo and turn backwards (Deck the Halls level 1 as 69, 70, 72), the double bonus for clearing it, the return to normal mode at the same level, and PLAY skipping the reversed sounds |
@@ -63,6 +73,9 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tests/scan.txt` | The badge screen: LFO shows the QR, the code is the one for the carol and the level, PLAY goes back |
 | `tests/song.txt` | The whole song, and the badge at its end: the celebration, then the QR of the song, then the next song (`tests/mk_song_script.py` makes the script from the notes in `app.c`) |
 | `tests/badge_test.mjs` | The badge page's checks: the codes a carol and a level, the page's numbers, the art the page draws, the offline cache |
+| `tracks/silent-night.txt` | The background carol: an original, quiet arrangement of the public-domain tune — tune, bass, chords and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
+| `bed_data.h` | The generated track: note, chord and percussion arrays made from the text above |
+| `tools/gen_bed.py` | Compiles the text track into `bed_data.h`; `--check` says if the header is stale |
 | `tools/gen_qr.py` | Makes the QR codes (`qr_data.h`), one a carol and a level; `--check` says if the header is stale |
 | `tools/qrcodegen.py` | Project Nayuki's QR generator (MIT), kept as it is: the codes are made with it |
 | `web/sound/` | The badge page: the ice card, the share image, and the offline cache |

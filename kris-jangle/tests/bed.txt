@@ -1,0 +1,102 @@
+# The background carol in the host simulator:
+#   tools/build.py kris-jangle --host
+#   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/bed.txt kris-jangle/build/host
+# tracks/silent-night.txt -> bed_data.h: an 8-bar (~20 s) quiet loop on the
+# screens where the game waits. It waits out Santa's intro and the LEVEL CLEAR
+# phrase, stops for LISTEN/YOUR TURN, and comes back on RESULT.
+
+wait 800
+expect snd 1                             # Santa's intro clip is still talking
+expect ambient 1                         # the title wants the bed...
+expect bed_note -1                       # ...but no carol note covers the intro
+expect bed_pos -1
+expect bed_bass_note -1
+expect bed_chord -1
+expect bed_hits -1
+expect bed_env 0                         # no bed during the intro
+wait 6800                                # the 6.95 s intro ends
+expect snd 0
+expect bed_pos >0                        # Silent Night starts once the clip ends
+expect bed_note >0
+expect bed_bass_note >0                  # the synth bass and piano chords come in too
+expect bed_chord >-1
+expect bed_hits >0                       # and the kick/shaker pattern
+expect bed_voices >0
+expect bed_rest 0
+expect bed_env >0                        # fading in...
+expect bed_env <600                      # ...not yet at full level
+wav bed.wav                              # the real mix: capture a couple of notes
+wait 1200
+wavstop
+expect peak_db_min -50                   # a quiet bed, but not silent
+expect bed_env >800                      # now at the arrangement's loudness
+expect bed_wrap 0
+
+# PLAY: the bed goes away before the demo, and its voices stop
+tap PLAY
+wait 60
+expect ambient 0
+expect bed_pos -1
+expect bed_bass_note -1
+expect bed_chord -1
+expect bed_hits -1
+expect bed_voices 0
+wait 3640                                # the demo, then YOUR TURN
+expect state 2
+expect ambient 0
+expect bed_voices 0
+
+# Deck the Halls' first three notes (72, 70, 69) clear the level.
+# The LEVEL CLEAR phrase plays first: the bed must not cover it.
+key 19 down
+wait 60
+key 19 up
+wait 60
+key 17 down
+wait 60
+key 17 up
+wait 60
+key 16 down
+wait 60
+key 16 up
+wait 60
+expect state 4
+expect clear_note 0
+expect ambient 1
+expect bed_pos -1
+wait 1200
+expect clear_note >0
+expect bed_pos -1                        # the phrase is still playing
+wait 800
+expect clear_note 8
+expect bed_pos >0                        # now the carol comes back
+expect bed_bass_note >0
+expect bed_chord 0                       # the first chord of the arrangement
+expect bed_hits >0
+expect bed_voices >0
+expect bed_env <600                      # the new visit fades in again
+wait 2600                                # a bar later the chords have moved on
+expect bed_chord >0
+expect bed_env >900
+
+# SONGDONE's reward clip uses the same `snd_on` gate as the intro above.
+# The tune ends, fades out, rests for four seconds, then fades back in.
+wait 18000
+expect bed_rest 1                        # the pause between loops
+expect bed_env 0
+expect bed_pos >-1
+wait 4000
+expect bed_rest 0
+expect bed_wrap >0                       # the next cycle has begun
+expect bed_env >0
+expect bed_pos >-1
+
+# The next level stops it again
+tap PLAY
+wait 60
+expect ambient 0
+expect bed_pos -1
+expect bed_voices 0
+wait 4100
+expect state 2
+expect ambient 0
