@@ -1,0 +1,38 @@
+# The CCR5 -> CCR6 upgrade in the host simulator: the old two-bit knob levels
+# spread onto 1..10 (0->1, 1->4, 2->7, 3->10) while scores, tempo, mode, sound
+# and the staff survive. Make the fixture and run:
+#   python3 kris-jangle/tests/mk_ccr5_image.py kris-jangle/build/host/ccr5.bin
+#   FM1B_FLASH=kris-jangle/build/host/ccr5.bin kris-jangle/build/host/kris-jangle_host \
+#       kris-jangle/tests/knob_upgrade.txt kris-jangle/build/host
+
+wait 900
+expect best 550
+expect mode 1
+expect snd_sel 3
+expect staff 1
+tap SEQ
+wait 60
+expect state 9
+expect sc_rec 1
+expect sc_k1 4                           # old 1 on carol 1
+expect sc_k2 1                           # old 0
+expect sc_k3 4                           # old 1
+turn PRESET 1
+wait 60
+expect sc_rec 2
+expect sc_k1 7                           # old 2 on carol 2
+expect sc_k3 1                           # old 0
+turn PRESET 1
+wait 60
+expect sc_rec 3
+expect sc_k1 10                          # old 3 on carol 4
+tap SAVE
+wait 60
+expect dirty 0
+expect store_writes 1
+reboot
+wait 900
+tap SEQ
+wait 60
+expect sc_k1 4                           # the upgraded record survives a reboot
+expect best 550

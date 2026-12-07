@@ -17,8 +17,10 @@
 #include "bed_data.h"
 #include "song_data.h"
 
-#define SET_MAGIC 0x43435235u            /* "CCR5": 4-carol settings/scores + the staff byte */
+#define SET_MAGIC 0x43435236u            /* "CCR6": 4-carol settings + 1..10 Santa Clause knobs */
+#define SET_MAGIC_V5 0x43435235u         /* "CCR5": before the 1..10 knobs (upgraded below) */
 #define SET_MAGIC_V4 0x43435234u         /* "CCR4": pre-staff 4-carol record (upgraded below) */
+#define SC_KNOB_MAX 10u                  /* Santa Clause knobs: 1 (clean) .. 10 */
 #define SET_MAGIC_V3 0x43435233u           /* "CCR3": 3-carol record (pre-O Christmas Tree) */
 #define SET_MAGIC_OLD 0x43435232u        /* "CCR2": pre-sound settings record */
 #define NVOICES 10           /* demo note + two backing voices, each with a ring-out: none steals another */
@@ -52,7 +54,21 @@ typedef struct {
     uint8_t env_a, env_d, env_r;         /* dead: envelope was removed; kept for record size */
     uint8_t grain;                       /* dead: grain was removed; kept for record size */
     uint8_t staff;                       /* the grown-ups' staff on the game screens: 0 = off, 1 = on */
+    uint8_t knob_hi[3];                  /* Santa Clause knobs: high byte of each 16-bit, 4-carol word */
 } settings_t;
+/* The pre-knob record (CCR5): same shape, without the three high bytes. */
+typedef struct {
+    uint32_t magic;
+    uint32_t best_score[NCAROLS];
+    uint16_t best_level[NCAROLS];
+    uint8_t last_w1, last_w2;
+    uint8_t sound_on, leds_on;
+    uint8_t rsv[2];
+    uint8_t snd;
+    uint8_t env_a, env_d, env_r;
+    uint8_t grain;
+    uint8_t staff;
+} settings_v5_t;
 /* The pre-staff record (CCR4, a byte shorter) loads through this and is upgraded. */
 typedef struct {
     uint32_t magic;
@@ -93,23 +109,60 @@ static uint8_t set_dirty;
 
 static uint8_t play_mode(void) { return set.rsv[0]; }
 
-/* Santa Clause's knob values are four levels (0..3) packed two bits each into
- * the dead envelope bytes: one byte per knob, four carols to a byte. */
+/* Santa Clause's knobs are levels 1..10, stored as 0..9 in four-bit nibbles:
+ * one 16-bit word per knob, four carols to a word. The low byte reuses the
+ * dead envelope bytes so a CCR5 save can be converted in place. */
+static uint16_t sc_knob_word(uint8_t k)
+{
+    uint8_t lo = k == 0u ? set.env_a : k == 1u ? set.env_d : set.env_r;
+    return (uint16_t)((uint16_t)set.knob_hi[k] << 8 | lo);
+}
+static uint8_t sc_knob_nibble(uint8_t k, uint8_t rec)
+{
+    return (uint8_t)((sc_knob_word(k) >> ((rec & 3u) * 4u)) & 0xFu);
+}
 static uint8_t sc_knob_get(uint8_t rec, uint8_t k)
 {
-    uint8_t b = k == 0u ? set.env_a : k == 1u ? set.env_d : set.env_r;
-    uint32_t shift = (uint32_t)(rec & 3u) * 2u;
-    return (uint8_t)((b >> shift) & 3u);
+    uint8_t v = sc_knob_nibble(k, rec);
+    return v < SC_KNOB_MAX ? (uint8_t)(v + 1u) : SC_KNOB_MAX;
+}
+static void sc_knob_set(uint8_t rec, uint8_t k, uint8_t level)
+{
+    uint32_t shift = (uint32_t)(rec & 3u) * 4u;
+    uint8_t v = (uint8_t)(level < 1u ? 0u : level > SC_KNOB_MAX ? SC_KNOB_MAX - 1u : level - 1u);
+    uint16_t w = (uint16_t)((sc_knob_word(k) & ~(0xFu << shift)) | ((uint16_t)v << shift));
+    if (k == 0u) set.env_a = (uint8_t)w;
+    else if (k == 1u) set.env_d = (uint8_t)w;
+    else set.env_r = (uint8_t)w;
+    set.knob_hi[k] = (uint8_t)(w >> 8);
 }
 static void sc_knob_turn(uint8_t rec, uint8_t k, int32_t delta)
 {
-    uint32_t shift = (uint32_t)(rec & 3u) * 2u;
     int32_t v = (int32_t)sc_knob_get(rec, k) + delta;
-    uint8_t b, *slot = k == 0u ? &set.env_a : k == 1u ? &set.env_d : &set.env_r;
-    v = ((v % 4) + 4) % 4;
-    b = (uint8_t)((*slot & ~(3u << shift)) | ((uint32_t)v << shift));
-    *slot = b;
+    sc_knob_set(rec, k, (uint8_t)(v < 1 ? 1 : v > (int32_t)SC_KNOB_MAX ? (int32_t)SC_KNOB_MAX : v));
     set_dirty = 1;
+}
+/* Every stored knob nibble must be a level below 10; otherwise the record is
+ * from a shape we don't know and the ordinary upgrade/default path takes over. */
+static int sc_knobs_valid(void)
+{
+    uint8_t k, r;
+    for (k = 0; k < 3u; k++)
+        for (r = 0; r < NCAROLS; r++)
+            if (sc_knob_nibble(k, r) >= SC_KNOB_MAX) return 0;
+    return 1;
+}
+/* CCR5 and older kept the knobs as two bits each; spread them over 1..10. */
+static void sc_knobs_upgrade_2bit(void)
+{
+    static const uint8_t MAP[4] = {1u, 4u, 7u, 10u};
+    uint8_t k, r, b;
+    for (k = 0; k < 3u; k++) {
+        b = k == 0u ? set.env_a : k == 1u ? set.env_d : set.env_r;
+        set.knob_hi[k] = 0u;
+        for (r = 0; r < NCAROLS; r++)
+            sc_knob_set(r, k, MAP[b >> (r * 2u) & 3u]);
+    }
 }
 
 /* The selectable sounds. 0..2 are synth (always there); 3..5 are the sampled
@@ -522,8 +575,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 (void)a_age;
                 w = note_inc(vc->note);
                 if (sc_active) {
-                    static const float DEPTH[4] = {0.0f, 0.040f, 0.100f, 0.200f};
-                    float d = sc_wobble < 4u ? DEPTH[sc_wobble] : 0.0f;
+                    float d = sc_wobble > 1u ? 0.35f * ((float)(sc_wobble - 1u) / 9.0f) : 0.0f;
                     w *= 1.0f + d * (0.8f * fm_sinf(sc_wow_ph) + 0.2f * fm_sinf(sc_flutter_ph));
                 }
                 vc->phase += w;
@@ -636,22 +688,29 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             if (vc->bed) vs *= BED_LEVEL * vc->bed_gain * bed_env;   /* behind the game, breathing */
             s += vs * rel;
         }
-        if (sc_active && sc_filter) {       /* K1: a resonant two-pole record tone control */
-            static const float F[4] = {0.0f, 0.18f, 0.10f, 0.16f};   /* cutoff, ~1.2k/0.7k/1.1k Hz */
-            static const float D[4] = {0.0f, 0.60f, 0.20f, 0.35f};   /* damping: lower = a taller resonant peak */
-            float f = sc_filter < 4u ? F[sc_filter] : F[1u];
-            float d = sc_filter < 4u ? D[sc_filter] : D[1u];
-            float low = sc_lp + f * sc_bp;
-            float high = s - low - d * sc_bp;
+        if (sc_active && sc_filter > 1u) {
+            /* K1: one smooth sweep, warm low-pass at 2 through a resonant
+             * middle to a thin, present high-pass at 10. 1 is a bypass. */
+            float t = (float)(sc_filter - 1u) / 9.0f, f, d, low, high;
+            if (t <= 0.5f) {
+                float u = t * 2.0f;
+                f = 0.40f - 0.34f * u; d = 1.10f - 0.92f * u;
+            } else {
+                float u = (t - 0.5f) * 2.0f;
+                f = 0.06f + 0.32f * u; d = 0.18f + 0.32f * u;
+            }
+            low = sc_lp + f * sc_bp;
+            high = s - low - d * sc_bp;
             sc_bp += f * high;
             sc_lp = low;
-            s = sc_filter == 3u ? high : low;
+            s = t <= 0.5f ? low : high;
         } else { sc_lp = 0.0f; sc_bp = 0.0f; }
-        if (sc_active && sc_dust) {         /* K3: hiss and sparse crackle */
+        if (sc_active && sc_dust > 1u) {     /* K3: hiss and sparse crackle, 1 clean */
+            float t = (float)(sc_dust - 1u) / 9.0f;
             bed_noise = bed_noise * 1664525u + 1013904223u;
-            s += ((float)(bed_noise >> 16) / 32768.0f - 1.0f) * 0.010f * (float)sc_dust;
-            if ((bed_noise & 0xFFFFu) < (uint32_t)(3u * sc_dust))
-                sc_crackle = 0.15f * (float)sc_dust;
+            s += ((float)(bed_noise >> 16) / 32768.0f - 1.0f) * 0.05f * t;
+            if ((bed_noise & 0xFFFFu) < (uint32_t)(20.0f * t))
+                sc_crackle = 0.75f * t;
             s += sc_crackle;
             sc_crackle *= 0.992f;
         } else sc_crackle = 0.0f;
@@ -684,21 +743,27 @@ static void settings_defaults(void)
     set.sound_on = 1; set.leds_on = 1;
     set.rsv[0] = MODE_MEDIUM; set.rsv[1] = MIDI_OUT;
     set.snd = SND_PIANO;
-    set.env_a = 0u; set.env_d = 0u; set.env_r = 0u;   /* dead bytes: Santa Clause's four-bit knobs */
+    set.env_a = 0u; set.env_d = 0u; set.env_r = 0u;   /* low bytes of the 1..10 knobs: all level 1 */
+    set.knob_hi[0] = 0u; set.knob_hi[1] = 0u; set.knob_hi[2] = 0u;
     set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default */
     set.staff = 1u;                      /* the staff comes on with the game */
 }
 static int load_settings_v3_upgrade(void);  /* defined below: CCR3 -> CCR4 */
 static int load_settings_v4_upgrade(void);  /* defined below: CCR4 -> CCR5 */
+static int load_settings_v5_upgrade(void);  /* defined below: CCR5 -> CCR6 */
 static int load_settings(void)
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) == (int)sizeof set && set.magic == SET_MAGIC
         && set.sound_on <= 1u && set.leds_on <= 1u && set.last_w1 < NWORDS && set.last_w2 < NWORDS
         && set.rsv[0] < NMODES && set.rsv[1] < NMIDI && set.snd < NSOUND && set.staff <= 1u
-        && set.env_a <= 100u && set.env_d <= 100u && set.env_r <= 100u && set.grain <= 100u)
+        && set.grain <= 100u && sc_knobs_valid())
         return 1;
-    if (load_settings_v4_upgrade())
+    if (load_settings_v5_upgrade())
         return 2;
+    if (load_settings_v4_upgrade()) {
+        sc_knobs_upgrade_2bit();
+        return 2;
+    }
     {
         settings_legacy_t old;
         if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) == (int)sizeof old && old.magic == SET_MAGIC_OLD
@@ -716,10 +781,36 @@ static int load_settings(void)
             return 2;   /* upgraded: caller marks dirty so the new shape is saved soon */
         }
     }
-    if (load_settings_v3_upgrade())
+    if (load_settings_v3_upgrade()) {
+        sc_knobs_upgrade_2bit();
         return 2;
+    }
     settings_defaults();
     return 0;
+}
+static int load_settings_v5_upgrade(void)
+{
+    /* CCR5: every byte but the knobs keeps its meaning; the old two-bit
+     * levels become 1, 4, 7 or 10 and need the three new high bytes. */
+    settings_v5_t old;
+    if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) != (int)sizeof old || old.magic != SET_MAGIC_V5
+        || old.sound_on > 1u || old.leds_on > 1u || old.last_w1 >= NWORDS || old.last_w2 >= NWORDS
+        || old.rsv[0] >= NMODES || old.rsv[1] >= NMIDI || old.snd >= NSOUND || old.staff > 1u
+        || old.grain > 100u)
+        return 0;
+    set.magic = SET_MAGIC;
+    set.best_score[0] = old.best_score[0]; set.best_score[1] = old.best_score[1];
+    set.best_score[2] = old.best_score[2]; set.best_score[3] = old.best_score[3];
+    set.best_level[0] = old.best_level[0]; set.best_level[1] = old.best_level[1];
+    set.best_level[2] = old.best_level[2]; set.best_level[3] = old.best_level[3];
+    set.last_w1 = old.last_w1; set.last_w2 = old.last_w2;
+    set.sound_on = old.sound_on; set.leds_on = old.leds_on;
+    set.rsv[0] = old.rsv[0]; set.rsv[1] = old.rsv[1];
+    set.snd = old.snd;
+    set.grain = old.grain; set.staff = old.staff;
+    set.env_a = old.env_a; set.env_d = old.env_d; set.env_r = old.env_r;
+    sc_knobs_upgrade_2bit();                 /* reads the old bytes before it rewrites them */
+    return 2;
 }
 static int load_settings_v4_upgrade(void)
 {
@@ -2968,15 +3059,89 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
     midi_modal();                               /* the mode's modal, over everything */
 }
 
+/* The worn television: while a record plays, the same three knobs that wear
+ * the sound wear the picture. K2 bends each scanline, K1 softens the low
+ * numbers and thins the high ones, K3 snows on it. All of it runs on the
+ * finished canvas, so the game's own drawing code stays untouched and a
+ * stopped player shows a clean screen. */
+static uint32_t worn_seed = 0x2545F491u;
+static void worn_screen(void)
+{
+    uint16_t row[240];
+    uint32_t y, x, i;
+    uint8_t k1, k2, k3;
+    float t1, t2, t3;
+    int32_t shift;
+    if (ui.state != ST_SANTA || !ui.sc_on || cv_w > 240u)
+        return;
+    k1 = sc_knob_get(ui.sc_rec, 0u);
+    k2 = sc_knob_get(ui.sc_rec, 1u);
+    k3 = sc_knob_get(ui.sc_rec, 2u);
+    if (k1 <= 1u && k2 <= 1u && k3 <= 1u)
+        return;
+    t1 = k1 > 1u ? (float)(k1 - 1u) / 9.0f : 0.0f;
+    t2 = k2 > 1u ? (float)(k2 - 1u) / 9.0f : 0.0f;
+    t3 = k3 > 1u ? (float)(k3 - 1u) / 9.0f : 0.0f;
+    for (y = 0; y < cv_h; y++) {
+        if (t2 > 0.0f) {
+            /* a slow bend down the screen plus a little wave, no more than
+             * three pixels either way at level 10 */
+            shift = (int32_t)(3.0f * t2 * fm_sinf((float)y * 0.11f + (float)ui.frame * 0.05f)
+                              + 1.0f * t2 * fm_sinf((float)y * 0.031f - (float)ui.frame * 0.017f));
+            if ((y + ui.frame / 3u) % 37u == 0u)
+                shift += (int32_t)(2.0f * t2);     /* a torn line now and then */
+            for (x = 0; x < cv_w; x++)
+                row[x] = cv_px[y * cv_w + ((x + shift + (int32_t)cv_w) % (int32_t)cv_w)];
+            for (x = 0; x < cv_w; x++)
+                cv_px[y * cv_w + x] = row[x];
+        }
+        if (t1 > 0.0f) {
+            /* soften: blend with the pixel to the right; thin: pull away from
+             * it, which brings out the edges. Strength is 0..4 eighths. */
+            int32_t w = (int32_t)(8.0f * (t1 <= 0.5f ? t1 * 2.0f : (t1 - 0.5f) * 2.0f));
+            for (x = 0; x < cv_w; x++)
+                row[x] = cv_px[y * cv_w + x];
+            for (x = 0; x < cv_w; x++) {
+                uint16_t c = swap16(row[x]), n = swap16(row[x + 1u < cv_w ? x + 1u : x]);
+                int32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+                int32_t rn = (n >> 11) & 31, gn = (n >> 5) & 63, bn = n & 31;
+                if (t1 <= 0.5f) {
+                    r = (r * (8 - w) + rn * w) >> 3;
+                    g = (g * (8 - w) + gn * w) >> 3;
+                    b = (b * (8 - w) + bn * w) >> 3;
+                } else {
+                    r += (r - rn) * w / 4; g += (g - gn) * w / 4; b += (b - bn) * w / 4;
+                    r = r < 0 ? 0 : r > 31 ? 31 : r;
+                    g = g < 0 ? 0 : g > 63 ? 63 : g;
+                    b = b < 0 ? 0 : b > 31 ? 31 : b;
+                }
+                cv_px[y * cv_w + x] = swap16((uint16_t)((r << 11) | (g << 5) | b));
+            }
+        }
+    }
+    if (t3 > 0.0f) {
+        uint32_t n = (uint32_t)(140.0f * t3);
+        for (i = 0; i < n; i++) {
+            worn_seed = worn_seed * 1664525u + 1013904223u;
+            x = (worn_seed >> 16) % cv_w;
+            worn_seed = worn_seed * 1664525u + 1013904223u;
+            y = (worn_seed >> 16) % cv_h;
+            cv_px[y * cv_w + x] = swap16((i & 3u) ? RGB(190, 195, 210) : C_WHITE);
+        }
+    }
+}
+
 static void draw(void)
 {
     draw_dy = 0;
     cv_begin(240, 144, C_BLACK);
     draw_content();
+    worn_screen();
     cv_blit(0, 0);
     draw_dy = 144;
     cv_begin(240, 96, C_BLACK);
     draw_content();
+    worn_screen();
     cv_blit(0, 144);
     draw_dy = 0;
 }

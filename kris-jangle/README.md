@@ -40,17 +40,21 @@ changes are needed.
 **Santa Clause** on the HOME screen (press SEQ) plays the game's four carols
 exactly the way LISTEN does — same selected sound, note lengths and chords.
 PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 wear it like a
-record: K1 is a resonant filter (mild low-pass, strong low-pass, thin
-high-pass), K2 adds slow tape wow with flutter, and K3 adds hiss and crackle. SAVE keeps each carol's knobs. Tempo
-follows the global ALGO setting (1x/1.25x/1.5x), shown on the screen. Santa
-and Frosty move to the beat.
+record. Each knob has ten levels: 1 is clean and 10 is the strongest, and they
+clamp at the ends. K1 sweeps smoothly from a warm low-pass, through a resonant
+middle, to a thin high-pass; K2 adds slow tape wow with flutter; K3 adds hiss
+and crackle. While the song plays the same knobs wear the picture too: K1
+softens or thins it, K2 bends the scanlines and K3 snows on it, as on an old
+television. SAVE keeps each carol's knobs. Tempo follows the global ALGO
+setting (1x/1.25x/1.5x), shown on the screen. Santa and Frosty move to the
+beat.
 
 The four songs are editable text in `songs/`: 32 `NOTE:STEPS` melody notes and
 a short bass line. Chords stay in `chord_data.h`, from the public-domain MIDIs.
 Run `python3 tools/gen_songs.py` after editing (`--check` verifies the header).
 
 **To hear an edit, no firmware rebuild:** `python3 tools/audition.py
-songs/deck-the-halls.txt --knobs 2,2,2` plays it through the real app and prints
+songs/deck-the-halls.txt --knobs 7,7,7` plays it through the real app and prints
 an `afplay` command for the WAV. In the browser emulator, switch on, pick the
 carol slot next to **Load song…**, choose the text file, then press **SEQ** and
 **PLAY**; the screen shows `SONG EDITED`. Both send the notes as SysEx into RAM,
@@ -90,7 +94,8 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tests/melt.txt` | Frosty melts as you miss: one miss slumps him, two leave him a puddle, a new turn puts him back together |
 | `tests/satan.txt` | Satan Mode: the third Grump visit, the level's demo and turn backwards (Deck the Halls level 1 as 69, 70, 72), the double bonus for clearing it, the return to normal mode at the same level, and PLAY skipping the reversed sounds |
 | `tests/staff.txt` | The staff: on by default, toggled on the sound page, kept with SAVE, writing the demo's and the player's notes with their values (misses red, a black key's sharp, the bar scrolling) |
-| `tests/staff_upgrade.txt` | A pre-staff (CCR4) settings record keeps its bytes and the staff comes in on (`tests/mk_ccr4_image.py` makes the flash image) |
+| `tests/staff_upgrade.txt` | A pre-staff (CCR4) settings record keeps its bytes and the staff comes in on; it now upgrades through CCR6 (`tests/mk_ccr4_image.py` makes the flash image) |
+| `tests/knob_upgrade.txt` | A CCR5 save keeps its scores and settings while its 0–3 knob levels spread onto 1–10 (`tests/mk_ccr5_image.py` makes the flash image) |
 | `tests/screens.txt` | The manual's screenshots |
 | `tests/scan.txt` | The badge screen: LFO shows the QR, the code is the one for the carol and the level, PLAY goes back |
 | `tests/song.txt` | The whole song, and the badge at its end: the celebration, then the QR of the song, then the next song (`tests/mk_song_script.py` makes the script from the notes in `app.c`) |

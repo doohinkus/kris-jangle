@@ -12,9 +12,18 @@ expect state 9                           # ST_SANTA
 expect sc_rec 1                          # the game starts on Deck the Halls
 expect carol 1
 expect sc_playing 0
-expect sc_k1 0
-expect sc_k2 0
-expect sc_k3 0
+expect sc_k1 1                          # 1 is clean, 10 is the strongest
+expect sc_k2 1
+expect sc_k3 1
+
+# The knobs clamp at both ends; they never wrap round to 1 or 10
+turn K1 12
+wait 40
+expect sc_k1 10
+turn K1 -12
+wait 40
+expect sc_k1 1
+
 wav santa.wav
 tap PLAY
 wait 700
@@ -51,7 +60,7 @@ tap SEQ
 wait 60
 expect state 9
 expect sc_rec 1
-expect sc_k1 0
+expect sc_k1 1
 turn PRESET 1
 wait 60
 expect sc_rec 2

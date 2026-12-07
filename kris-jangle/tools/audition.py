@@ -4,7 +4,7 @@
 """Hear an edited song through the real app: edit, run this, hit play.
 
     python3 tools/audition.py songs/my-song.txt
-    python3 tools/audition.py songs/my-song.txt --knobs 2,2,2 --slot 1
+    python3 tools/audition.py songs/my-song.txt --knobs 7,7,7 --slot 1
 
 It loads the text into a carol slot with the same SysEx the browser uses, runs
 the host simulator, and writes a WAV. No firmware rebuild or emulator needed.
@@ -27,7 +27,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("song", type=pathlib.Path, help="a songs/*.txt file")
     ap.add_argument("--slot", type=int, default=1, help="carol slot 0..3 (default: 1, Deck the Halls)")
-    ap.add_argument("--knobs", default="0,0,0", help="K1,K2,K3 levels 0..3, e.g. 2,2,2")
+    ap.add_argument("--knobs", default="1,1,1", help="K1,K2,K3 levels 1..10, e.g. 7,6,6")
     ap.add_argument("--ms", type=int, default=3000, help="seconds of audio * 1000")
     ap.add_argument("--out", type=pathlib.Path, help="where to put the WAV (default: build/tests/audition/)")
     a = ap.parse_args()
@@ -37,8 +37,8 @@ def main():
     if not 0 <= a.slot < len(ORDER):
         sys.exit(f"--slot must be 0..3")
     knobs = [int(x) for x in a.knobs.split(",")]
-    if len(knobs) != 3 or any(not 0 <= k <= 3 for k in knobs):
-        sys.exit("--knobs needs three levels, each 0..3")
+    if len(knobs) != 3 or any(not 1 <= k <= 10 for k in knobs):
+        sys.exit("--knobs needs three levels, each 1..10")
     text = "notes " + " ".join(f"{n}:{d}" for n, d in notes) + " bass " + " ".join(f"{n}:{d}" for n, d in bass)
     frame = [0xF0, 0x7D, 0x53, 0x01, a.slot] + [ord(c) for c in text] + [0xF7]
     out = a.out or BASE / "build/tests/audition" / (a.song.stem + ".wav")
@@ -47,7 +47,7 @@ def main():
     for _ in range(a.slot - 1):
         script += ["turn PRESET 1", "wait 20"]
     for i, level in enumerate(knobs):
-        for _ in range(level):
+        for _ in range(level - 1):          # level 1 is clean: no turns
             script += [f"turn K{i + 1} 1", "wait 20"]
     script += [f"wav {out.name}", "tap PLAY", f"wait {a.ms}", "wavstop"]
     with tempfile.TemporaryDirectory() as td:
