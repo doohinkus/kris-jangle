@@ -5,7 +5,7 @@
   "author": "w33tSnx",
   "license": "MPL-2.0",
   "tagline": "a Christmas phrase game for the FM-1",
-  "description": "Kris Jangle is a Christmas game for the FM-1: it plays the start of a carol and you replay it on the keys, on piano (or the selected sound), as the song builds three notes per level up to the whole song. Three misses sends you to Grump Mode, where the Grump jeers at you. Four carols: Jingle Bells, Deck the Halls, Ding Dong Merrily on High, and O Christmas Tree. For grown-ups, a music staff writes the notes the demo plays and you play, on by default (SELECT on the sound page turns it off). A screen reader, and it runs in the browser emulator before you flash it.",
+  "description": "Kris Jangle is a Christmas game for the FM-1: you replay a growing carol phrase on the keys, three notes at a time up to the whole song. Three misses sends you to Grump Mode; the third visit is Satan Mode, where the level plays backwards. Four carols: Jingle Bells, Deck the Halls, Merrily on High, and O Christmas Tree. Notes chain a combo and a personal best; Frosty melts, a breathing Silent Night loop with piano, bass and percussion sits under the waiting screens, and the carol's chords back the demo. A music staff writes the notes (SELECT, ALGO). Try the browser emulator first.",
   "tags": ["game", "synth", "fm"],
   "install": "https://doohinkus.github.io/kris-jangle/install/",
   "site": "https://doohinkus.github.io/kris-jangle/",
@@ -14,7 +14,7 @@
   "hardware": {
     "models": ["FM-1"],
     "flash": ["856014", "B36014"],
-    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "backup", "resources"]
+    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "screen-mirror", "backup", "resources"]
   },
-  "credits": "Built on fm1-base (MPL-2.0). Carol melodies are traditional and in the public domain. The piano, flute and sax samples are CC0 1.0, from Sam Gossner's VCSL and VSCO-2 CE (Versilian Studios). The QR codes are made with Project Nayuki's QR Code generator library (MIT)."
+  "credits": "Built on fm1-base (MPL-2.0). Carol melodies are traditional and in the public domain; the four carol .MID arrangements in art/ are from a public-domain source. Silent Night (Franz Gruber, 1818, public domain) has an original quiet arrangement in tracks/silent-night.txt for the waiting screens. The piano, flute and sax samples are CC0 1.0, from Sam Gossner's VCSL and VSCO-2 CE (Versilian Studios).  The QR codes are made with Project Nayuki's QR Code generator library (MIT)."
 }
