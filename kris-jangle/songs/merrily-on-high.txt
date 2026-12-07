@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (C) 2026 Charles Vestal
+# The game's Ding Dong Merrily on High, as an editable song. The tune is
+# public domain; the bass line is Kris Jangle's. 32 notes, lengths in eighths.
+name MERRILY ON HIGH
+notes 67:2 67:2 69:1 67:1 66:1 64:1 62:6 62:2 64:2 67:2 67:2 66:2 67:4 66:4 64:2 64:2 69:1 67:1 66:1 64:1 62:6 62:2 64:2 67:2 69:2 67:2 66:4 64:4 74:1 69:1 71:1 72:1
+bass 43:4 50:4 43:4 50:4 52:4 48:4 43:4 50:4

@@ -39,10 +39,23 @@ changes are needed.
 
 **Santa Clause** on the HOME screen (press SEQ) plays the game's four carols
 exactly the way LISTEN does — same selected sound, note lengths and chords.
-PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 muffle it, make
-it wobble and add dust; SAVE keeps each carol's knobs. Tempo follows the global
-ALGO setting (1x/1.25x/1.5x), shown on the screen. Santa and Frosty move to
-the beat.
+PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 wear it like a
+record: K1 is a resonant filter (mild low-pass, strong low-pass, thin
+high-pass), K2 adds slow tape wow with flutter, and K3 adds hiss and crackle. SAVE keeps each carol's knobs. Tempo
+follows the global ALGO setting (1x/1.25x/1.5x), shown on the screen. Santa
+and Frosty move to the beat.
+
+The four songs are editable text in `songs/`: 32 `NOTE:STEPS` melody notes and
+a short bass line. Chords stay in `chord_data.h`, from the public-domain MIDIs.
+Run `python3 tools/gen_songs.py` after editing (`--check` verifies the header).
+
+**To hear an edit, no firmware rebuild:** `python3 tools/audition.py
+songs/deck-the-halls.txt --knobs 2,2,2` plays it through the real app and prints
+an `afplay` command for the WAV. In the browser emulator, switch on, pick the
+carol slot next to **Load song…**, choose the text file, then press **SEQ** and
+**PLAY**; the screen shows `SONG EDITED`. Both send the notes as SysEx into RAM,
+so a reboot clears them. To make an edit permanent, run `gen_songs.py`, rebuild
+and install.
 
 LFO shows the badge: a QR code on the FM-1's screen that opens a page
 on the phone with the carol and the level in the address. The page is the
@@ -71,7 +84,8 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `words.tsv` | Screen-reader words |
 | `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the waiting-screen bed flag, saving, three misses → Grump Mode |
 | `tests/bed.txt` | The background carol: it waits out Santa's intro and the LEVEL CLEAR phrase, stops for LISTEN/YOUR TURN, returns on RESULT, wraps its 20-second loop, and is audible in a captured WAV |
-| `tests/santa.txt` | Santa Clause: SEQ opens it, PRESET picks a record, PLAY starts/stops, K1/K2/K3 change the wear, and SAVE keeps the knobs per record through a reboot |
+| `tests/santa.txt` | Santa Clause: SEQ opens it, PRESET picks a carol, PLAY starts/stops, K1/K2/K3 change the wear, and SAVE keeps the knobs per carol through a reboot |
+| `tests/songs.txt` | A SysEx frame loads an edited song into a carol slot in RAM; the loaded notes and the game's chords play |
 | `tests/tempo.txt` | The sound page's ALGO knob cycles 1x/1.25x/1.5x demo speed (1.5x by default), kept with SAVE, and the faster demo really finishes sooner |
 | `tests/melt.txt` | Frosty melts as you miss: one miss slumps him, two leave him a puddle, a new turn puts him back together |
 | `tests/satan.txt` | Satan Mode: the third Grump visit, the level's demo and turn backwards (Deck the Halls level 1 as 69, 70, 72), the double bonus for clearing it, the return to normal mode at the same level, and PLAY skipping the reversed sounds |
@@ -84,6 +98,11 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tracks/silent-night.txt` | The background carol: an original, quiet arrangement of the public-domain tune — tune, bass, chords and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
 | `bed_data.h` | The generated track: note, chord and percussion arrays made from the text above |
 | `tools/gen_bed.py` | Compiles the text track into `bed_data.h`; `--check` says if the header is stale |
+| `songs/*.txt` | The four Santa Clause songs: 32 melody notes with lengths in eighths and a bass line, as text |
+| `song_data.h` | The generated songs: notes, durations and bass, made from `songs/*.txt` |
+| `tools/gen_songs.py` | Compiles the songs into `song_data.h`; `--check` says if the header is stale |
+| `tools/audition.py` | Loads one `songs/*.txt` through the host app and writes a WAV you can hear; `--knobs 2,2,2` adds wear |
+| `web/emu/app.js`, `web/emu/app_worklet.js` | The emulator's **Load song…** control: sends a text file to the app as SysEx |
 | `tools/gen_qr.py` | Makes the QR codes (`qr_data.h`), one a carol and a level; `--check` says if the header is stale |
 | `tools/qrcodegen.py` | Project Nayuki's QR generator (MIT), kept as it is: the codes are made with it |
 | `web/sound/` | The badge page: the ice card, the share image, and the offline cache |

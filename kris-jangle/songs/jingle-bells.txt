@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (C) 2026 Charles Vestal
+# The game's Jingle Bells, as an editable song. The tune is public domain;
+# the bass line is Kris Jangle's. 32 notes, with lengths in eighths.
+name JINGLE BELLS
+notes 64:2 64:2 64:4 64:2 64:2 64:4 64:2 67:2 60:2 62:2 64:6 64:6 65:2 65:2 65:2 65:2 65:2 64:2 64:2 64:2 64:2 62:2 62:2 64:2 62:4 67:8 67:4 67:4 67:4 67:4 67:4 67:8
+bass 48:4 48:4 43:4 48:4 41:4 48:4 43:4 48:4

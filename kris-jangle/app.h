@@ -35,6 +35,11 @@ void app_backup_restored(void);
 #define APP_RES_BASE 0x98000u
 #define APP_RES_SECTORS 68u
 
+/* apps may take SysEx frames from USB (host "sysex", emulator "Load song"):
+ * p holds the bytes between F0 and F7; 1 means the app used the frame. */
+#define APP_SYSEX
+int app_sysex(const uint8_t *p, uint32_t n);
+
 /* the contract: the platform calls these */
 void app_init(void);                     /* boot: the engine, then the saved settings (or defaults) */
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);   /* audio interrupt: n stereo frames, 24-bit */

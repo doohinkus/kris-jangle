@@ -16,7 +16,7 @@ Mode — a recorded jeer from the Grump — before you retry the level. The
 third Grump visit in one song is Satan Mode: his sounds play backwards,
 the level's demo plays backwards, and you replay it backwards. Clear it
 and normal mode resumes at the same level. Finish
-the whole song and you get a celebration screen offering the next song. On the title screen, press SEQ to open **Santa Clause**: it plays the game's four carols exactly the way LISTEN does. Turn PRESET to choose a carol and PLAY to start or stop it; K1 muffles or thins it, K2 makes the speed wander, and K3 adds crackle. SAVE keeps each record's knobs. Records play at the tempo set with ALGO (1x by default, 1.25x or 1.5x), shown on the screen. Santa and Frosty move with the record. HOME returns to the game.
+the whole song and you get a celebration screen offering the next song. On the title screen, press SEQ to open **Santa Clause**: it plays the game's four carols exactly the way LISTEN does. Turn PRESET to choose a carol and PLAY to start or stop it; K1 is a resonant filter that muffles (level 3 thins it), K2 makes the speed wander like an old tape, and K3 adds hiss and crackle. Each knob has four levels, 0 to 3; SAVE keeps them for each carol. Songs play at the tempo set with ALGO (1x by default, 1.25x or 1.5x), shown on the screen. Santa and Frosty move with the song. HOME returns to the game.
 
 ## Contents
 
@@ -91,8 +91,8 @@ With the staff on, it draws under the boxes on the game screens:
 | FX | Cycle the MIDI mode: `OUT`, `IN`, `BOTH`, `OFF` (the screen reader says MIDI OUT, MIDI IN, MIDI BOTH or MIDI OFF). `OUT` sends the keys' notes over USB and Bluetooth, `IN` takes the notes a phone or a computer sends over Bluetooth, `BOTH` does the two. A modal shows the new mode for two seconds, and the mode itself stays in the lower-left corner (see MIDI over Bluetooth, below). The mode is kept with SAVE. |
 | EDIT | Open SELECT SOUND: turn PRESET to change the sound (BELLS, CHOIR, KAZOO, PIANO, FLUTE, SAX), turn ALGO to set the demo speed (1x, 1.25x, 1.5x; 1.5x by default), play keys to audition, PLAY to finish. Both choices are kept with SAVE. |
 | MASTER | Volume. Sound is always on. |
-| K1, K2, K3, K4 | Unassigned in the game. In Santa Clause: K1 muffles or thins the record, K2 makes its speed wander, K3 adds crackle, K4 is unassigned for now. |
-| SEQ | On the title screen only: open Santa Clause, the record player. |
+| K1, K2, K3, K4 | Unassigned in the game. In Santa Clause, each has levels 0–3: K1 muffles (3 thins), K2 adds tape wow, K3 adds hiss and crackle; K4 is unassigned for now. |
+| SEQ | On the title screen only: open Santa Clause, the song player. |
 | OCT−, OCT+ | Unassigned in this game; they do nothing. |
 | SAVE | Save your best scores and settings. SAVE lights while there's something to save. |
 | HOME | Back to the title screen. |

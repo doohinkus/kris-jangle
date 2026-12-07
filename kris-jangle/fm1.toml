@@ -13,6 +13,7 @@ mirror = true                   # the screen over USB (tools/fm1_mirror.py; scre
 resources = "art/carol_res.bin"
 resources_what = "Santa's intro, the Grump's jeer and lose sting, the reward jingle, and the CC0 piano/flute/sax samples (Versilian VCSL/VSCO-2 by Sam Gossner)"
 ble = true                     # Bluetooth MIDI (--no-ble builds without it)
+emu = ["midi"]                  # the browser emulator carries the app's SysEx (song loading)
 ble_stack = "own"              # Optimist's own Bluetooth stack (bt/), no JieLi library
 ble_pairing = true             # pairing and an encrypted link (the bond kept)
 # The site (tools/make_site.py, tools/publish_site.sh)

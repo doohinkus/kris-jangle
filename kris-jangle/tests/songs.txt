@@ -1,0 +1,35 @@
+# Santa Clause song loading and worn-sound checks: tools/build.py kris-jangle --host, then
+#   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/songs.txt kris-jangle/build/host
+# A SysEx frame from the computer replaces a carol in RAM; the four knobs are
+# per-carol levels 0..3. No flash or store data is changed.
+
+wait 800
+expect song_loaded 0
+sysex F0 7D 53 01 01 6E 6F 74 65 73 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 36 34 3A 32 20 62 61 73 73 20 34 38 3A 34 20 34 38 3A 34 20 34 38 3A 34 20 34 38 3A 34 20 34 38 3A 34 20 34 38 3A 34 20 34 38 3A 34 20 34 38 3A 34 F7
+expect song_loaded 2
+tap SEQ
+wait 60
+expect state 9
+expect sc_rec 1
+turn K1 1
+wait 60
+expect sc_k1 1
+turn K2 2
+wait 60
+expect sc_k2 2
+turn K3 3
+wait 60
+expect sc_k3 3
+wav songs.wav                            # listen: afplay kris-jangle/build/tests/songs/songs.wav
+tap PLAY
+wait 2400
+wavstop
+expect note 64                           # the loaded song, not Deck the Halls
+expect sc_step >0
+expect backing_on 1                      # the game's own chords still play
+tap PLAY
+wait 60
+expect sc_playing 0
+tap HOME
+wait 60
+expect state 0
