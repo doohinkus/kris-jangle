@@ -16,6 +16,12 @@
 #include "qr_data.h"
 #include "bed_data.h"
 #include "song_data.h"
+#include "arrangement_data.h"
+
+#ifdef PLAT_HOST
+#include <stdio.h>                       /* the arrangement trace (FM1B_ARR_TRACE) */
+#include <stdlib.h>                      /* getenv */
+#endif
 
 #define SET_MAGIC 0x43435236u            /* "CCR6": 4-carol settings + 1..10 Santa Clause knobs */
 #define SET_MAGIC_V5 0x43435235u         /* "CCR5": before the 1..10 knobs (upgraded below) */
@@ -184,7 +190,7 @@ static const struct {
     {ICON_FLUTE_PX, ICON_FLUTE_PAL, ICON_FLUTE_W, ICON_FLUTE_H},
     {ICON_SAX_PX, ICON_SAX_PAL, ICON_SAX_W, ICON_SAX_H},
 };
-#define PIANO_BASE 60          /* piano-c4.wav plays MIDI C4 */
+#define PIANO_BASE 72          /* piano-c4.wav actually plays C5 (522 Hz), despite its name */
 #define FLUTE_BASE 72          /* flute-c5.wav plays MIDI C5 */
 #define SAX_BASE 58            /* sax-a3.wav plays MIDI A#3 */
 #define SND_CLIP_PIANO 5u
@@ -264,16 +270,36 @@ enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, TIM_PAD, 
 typedef struct {
     int32_t note;                        /* -1 = idle */
     float phase, mphase, level, age, vel;
+    float vmix;                          /* this voice's share of the mix: many notes at once need headroom */
     float rel_age;                       /* age when a scheduled release began */
+    float rel_scale;                     /* 1 = the game's long tail, <1 = a piano's shorter one */
+    float atk_scale;                     /* 1 = the game's ~1 ms, >1 = a softer onset (the carol player) */
+    uint32_t off_at;                     /* ms to release a note held for its written length; 0 = none */
     uint8_t timbre, held, releasing;     /* releasing: ringing out, not held */
     uint8_t bed;                         /* 0: none, 1: fading out, 2: a bed note */
     float bed_hold, bed_gain;            /* seconds it sounds, and its share of the bed's level */
     /* Sample playback (TIM_PIANO/FLUTE/SAX): the resource clip's bytes, with
-     * a Q16 position stepping by pitch. s_step 0 and s_data 0 = synth fallback. */
+     * a Q16 position stepping by pitch. s_step 0 and s_data 0 = synth fallback.
+     * s_k is the anti-alias one-pole's mix: read back a clip faster than its
+     * rate folds its top octaves across the band, and that is what sounds
+     * harsh, so the more the clip is stretched up the lower it is filtered. */
     const uint8_t *s_data;
     uint32_t s_idx, s_frac, s_step, s_len;
+    float s_lp, s_k;
+#ifdef PLAT_HOST
+    uint8_t arr_class;                   /* arrangement voice class that started this note */
+#endif
 } voice_t;
 static voice_t voices[NVOICES];
+#ifdef PLAT_HOST
+/* The Step-1 bug-hunt trace: one ARRTRACE line per scheduled note when
+ * FM1B_ARR_TRACE is set. voice_on records the slot it used and the note it
+ * displaced, so the harness can count steals without guessing from the WAV. */
+static int32_t arr_trace_stolen = -1;
+static uint8_t arr_trace_stolen_class;
+static int arr_trace_slot = -1;
+static uint8_t arr_trace_on;
+#endif
 static volatile uint8_t voice_timbre = TIM_BELLS;
 
 static uint8_t snd_timbre(uint8_t id)
@@ -341,8 +367,8 @@ static uint32_t ratio_q16(int32_t d)
     };
     /* The table above is 2^((d+8)/12) * 65536 for d = -20..0; compute the rest from it. */
     (void)R;
-    if (d < -20) d = -20;
-    if (d > 20) d = 20;
+    if (d < -36) d = -36;   /* the piano's clip is C5: the carols go down to MIDI 41 */
+    if (d > 36) d = 36;
     {
         float r = 1.0f;
         int32_t k;
@@ -361,15 +387,24 @@ static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
         if (voices[i].note < 0) { best = i; break; }
         if (voices[i].age > oldest) { oldest = voices[i].age; best = i; }
     }
+#ifdef PLAT_HOST
+    arr_trace_slot = (int)best;
+    arr_trace_stolen = voices[best].note;   /* >= 0: this voice was stolen */
+    arr_trace_stolen_class = voices[best].arr_class;
+#endif
     voices[best].note = note;
     voices[best].phase = 0.0f;
     voices[best].mphase = 0.0f;
     voices[best].level = 0.0f;
     voices[best].age = 0.0f;
     voices[best].vel = 0.55f + 0.45f * ((float)vel / 127.0f);   /* compress: light playing still speaks (demo uses 100) */
+    voices[best].vmix = 1.0f;
     voices[best].timbre = timbre;
     voices[best].held = held;
     voices[best].releasing = 0;
+    voices[best].rel_scale = 1.0f;
+    voices[best].atk_scale = 1.0f;
+    voices[best].off_at = 0;
     voices[best].bed = 0;
     voices[best].bed_hold = 0.0f;
     voices[best].bed_gain = 1.0f;
@@ -379,17 +414,27 @@ static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
     voices[best].s_frac = 0;
     voices[best].s_step = 0;
     voices[best].s_len = 0;
+    voices[best].s_lp = 0.0f;
+    voices[best].s_k = 0.0f;
     if (timbre == TIM_PIANO || timbre == TIM_FLUTE || timbre == TIM_SAX) {
         const uint8_t *data;
         uint32_t slen, rate;
         uint16_t clip = timbre == TIM_PIANO ? SND_CLIP_PIANO : timbre == TIM_FLUTE ? SND_CLIP_FLUTE : SND_CLIP_SAX;
         int32_t base = timbre == TIM_PIANO ? PIANO_BASE : timbre == TIM_FLUTE ? FLUTE_BASE : SAX_BASE;
         if (samp_locate(clip, &data, &slen, &rate)) {
+            float r, cut;
             voices[best].s_data = data;
             voices[best].s_len = slen;
             voices[best].s_step = (uint32_t)((float)rate * ((float)ratio_q16(note - base) / 65536.0f) * 65536.0f / 44100.0f + 0.5f);
             if (voices[best].s_step == 0)
                 voices[best].s_step = 1;
+            /* s_step / 65536 is the clip's rate times the pitch ratio over the
+             * 44.1 kHz output, so undoing the rate leaves the pitch ratio. */
+            r = (float)voices[best].s_step / 65536.0f * 44100.0f / (float)rate;
+            cut = r > 1.0f ? 7500.0f / r : 7500.0f;
+            if (cut < 1500.0f) cut = 1500.0f;
+            if (cut > 16000.0f) cut = 16000.0f;
+            voices[best].s_k = 1.0f - fm_exp2f(-9.064f * cut / 44100.0f);
         }
     }
     return (int)best;
@@ -411,6 +456,17 @@ static void voice_release(int32_t note)
             vc->rel_age = vc->age;
         }
     }
+}
+/* Release one voice by slot, not by pitch: a repeated melody note would
+ * otherwise cut the new note when the old one's timer runs out. */
+static void voice_release_slot(uint32_t i)
+{
+    voice_t *vc = &voices[i];
+    if (vc->note < 0) return;
+    vc->releasing = 1;
+    vc->held = 0;
+    vc->rel_age = vc->age;
+    vc->off_at = 0;
 }
 /* A backing note starts in its release tail so it frees itself after the
  * usual ~1.2 s, instead of holding a voice for the rest of the game. Its
@@ -537,6 +593,11 @@ static float snd_next(void)   /* next sample at the output rate, or 0 when done 
     return (a + (b - a) * f) / 128.0f * 0.75f;
 }
 
+#ifdef PLAT_HOST
+static float sc_sat_peak;                  /* the loudest pre-soft-clip sum while Santa plays */
+static uint32_t sc_sat_over, sc_sat_tot;   /* samples the soft clip bent, and all it saw */
+#endif
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, v;
@@ -559,11 +620,15 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
             vc->age += 1.0f / 44100.0f;
             if (vc->releasing) {           /* ring-out: RELEASE sets the audible tail */
+                float lim = rlim * vc->rel_scale;
                 float ra = vc->age - vc->rel_age;
-                if (ra > rlim * 1.5f) { vc->note = -1; vc->releasing = 0; continue; }
-                rel = fm_exp2f(-ra * 3.0f / rlim);
+                if (ra > lim * 1.5f) { vc->note = -1; vc->releasing = 0; continue; }
+                rel = fm_exp2f(-ra * 3.0f / lim);
             }
-            ramp = vc->age < atk ? vc->age / atk : 1.0f;
+            {
+                float a_lim = atk * vc->atk_scale;
+                ramp = vc->age < a_lim ? vc->age / a_lim : 1.0f;
+            }
             if (ramp < 0.0f) ramp = 0.0f;
             /* Fixed envelope (the old defaults 25/50): attack, decay and
              * release are constant, with no user page. */
@@ -624,8 +689,14 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                             vc->s_idx += tot >> 16;
                             vc->s_frac = tot & 0xFFFFu;
                             samp = ((u8a + (u8b - u8a) * f) / 128.0f) * 0.65f;
+                            /* one-pole, then use the filtered value: the clip's
+                             * top octaves are the harsh part of a fast read */
+                            vc->s_lp += vc->s_k * (samp - vc->s_lp);
+                            samp = vc->s_lp;
                         } else {
                             vc->s_idx = vc->s_len;   /* clip over: the envelope tail is all that is left */
+                            vc->s_lp *= 0.85f;       /* the filter's last charge rings out, not a hard stop */
+                            samp = vc->s_lp;
                         }
                         vs += samp * ramp * dec * vc->vel;
                     }
@@ -686,7 +757,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 vs *= env;
             }
             if (vc->bed) vs *= BED_LEVEL * vc->bed_gain * bed_env;   /* behind the game, breathing */
-            s += vs * rel;
+            s += vs * rel * vc->vmix;
         }
         if (sc_active && sc_filter > 1u) {
             /* K1: one smooth sweep, warm low-pass at 2 through a resonant
@@ -715,6 +786,16 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             sc_crackle *= 0.992f;
         } else sc_crackle = 0.0f;
         s += snd_next();                   /* recorded sounds (Santa/SFX), through the same gain */
+#ifdef PLAT_HOST
+        {
+            float m = fm_fabsf(s);
+            if (sc_active) {
+                sc_sat_tot++;
+                if (m > sc_sat_peak) sc_sat_peak = m;
+                if (m > 0.68f) sc_sat_over++;   /* tanh(1.5): audibly bent */
+            }
+        }
+#endif
         s = fm_tanhf(s * 2.2f) * 0.62f;    /* soft-clip: louder without harsh clipping when voices stack */
         gain_now += (gain - gain_now) * 0.004f;   /* ~6 ms: MASTER answers at once, no click */
         s *= gain_now;
@@ -955,6 +1036,11 @@ static struct {
     uint32_t sc_step, sc_next_at;                     /* the song's note clock */
     uint8_t song_loaded, song_notes[SONG_N][SONG_LEN], song_dur[SONG_N][SONG_LEN];
     uint8_t song_bass[SONG_N][SONG_BASS_N][2];        /* RAM-only song overrides from SysEx */
+    uint8_t arr_loaded, arr_slot;                     /* one RAM-only full arrangement at a time */
+    uint16_t arr_ram_n;
+    uint8_t arr_ram_dt[ARR_MAX], arr_ram_p[ARR_MAX], arr_ram_l[ARR_MAX], arr_ram_v[ARR_MAX], arr_ram_w[ARR_MAX];
+    uint16_t arr_idx;                                 /* next event in the record's arrangement */
+    uint8_t arr_tick, arr_last;                       /* position in eighths, last lead pitch (tests) */
     uint32_t frame;
     char msg[24];                      /* last announcement, drawn as an overlay */
     uint32_t msg_until;
@@ -1147,13 +1233,35 @@ static void sched_off(void)
  * TURN gets none of them. */
 static void sched_chords(uint8_t idx)
 {
-    uint8_t i, n = CHORD_N[ui.carol][idx];
+    uint8_t i, n = CHORD_N[ui.carol][idx], v, timbre;
     if (n > CHORD_MAX) n = CHORD_MAX;
     for (i = 0; i < n; i++) {
         uint8_t pitch = CHORD_P[ui.carol][idx][i];
-        if (pitch)
-            voice_one_shot(pitch, i ? 26u : 30u, i ? TIM_PAD : TIM_BACKBELL);
+        if (!pitch) continue;
+        v = CHORD_V[ui.carol][idx][i];
+        timbre = CHORD_L[ui.carol][idx][i] > 2u || i ? TIM_PAD : TIM_BACKBELL;
+        voice_one_shot(pitch, v ? v / 3u + 12u : (i ? 26u : 30u), timbre);
     }
+}
+
+/* ---- the full arrangement behind Santa Clause ------------------------- */
+/* Every note of the carol's MIDI, with its real tick, length, velocity and
+ * voice. A SysEx override replaces one carol in RAM without a rebuild. */
+static uint16_t arr_count(uint8_t c)
+{
+    return c == ui.arr_slot && ui.arr_loaded ? ui.arr_ram_n : ARR_N[c];
+}
+static uint8_t arr_get(uint8_t c, uint16_t i, const uint8_t *ram, const uint8_t *rom)
+{
+    return c == ui.arr_slot && ui.arr_loaded ? ram[i] : rom[i];
+}
+static uint32_t arr_wait(uint8_t dt)
+{
+    uint32_t ms = (uint32_t)dt * EIGHTH_MS;
+    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;
+    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
+    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
+    return ms ? ms : 20u;
 }
 
 /* ------------------------------------------------------ background carol --- */
@@ -1314,27 +1422,59 @@ static void bed_update(uint32_t now)
  * carols are the record selection; no separate band or sample set is used. */
 static void sc_off(void)
 {
+    uint32_t v;
     if (!ui.sc_on) return;
     ui.sc_on = 0;
+    for (v = 0; v < NVOICES; v++)        /* no held MIDI note survives PLAY */
+        if (voices[v].off_at) voice_release_slot(v);
     sched_off();                         /* let the last demo note ring out */
     ui.carol = ui.sc_prev_carol;         /* the game keeps its own song choice */
 }
 static void sc_tick(uint32_t now)
 {
-    uint32_t played;
-    if (!ui.sc_on || now < ui.sc_next_at) return;
-    played = ui.sc_step % NSONG_NOTES;
-    sched_on(song_note((uint8_t)played), snd_timbre(snd_id()), song_vel((uint8_t)played));
-    sched_chords((uint8_t)played);       /* exactly the demo's own accompaniment */
-    if (played % 4u == 0u) {             /* the edited bass line, softly behind it */
-        uint8_t b = (uint8_t)((played / 4u) % SONG_BASS_N);
-        uint8_t bn = (ui.song_loaded & (1u << ui.carol))
-                     ? ui.song_bass[ui.carol][b][0] : SONG_BASS[ui.carol][b][0];
-        voice_on(bn, 20u, TIM_BASS, 0);
-        voice_release(bn);
+    uint16_t n, i;
+    uint8_t c, dt, w, pitch, vel, len;
+    uint32_t v;
+    int slot;
+    if (!ui.sc_on) return;
+    for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
+        if (voices[v].off_at && now >= voices[v].off_at) voice_release_slot(v);
+    if (now < ui.sc_next_at) return;
+    c = ui.carol;
+    n = arr_count(c);
+    if (!n) { ui.sc_next_at = now + 200u; return; }
+    i = ui.arr_idx;
+    /* Every note of the MIDI, on the piano it was written for: its own pitch,
+     * velocity and written length. No class split, no fixed one-shot tail. */
+    for (;;) {
+        w = arr_get(c, i, ui.arr_ram_w, ARR_W[c]);   /* kept for the harness only */
+        pitch = arr_get(c, i, ui.arr_ram_p, ARR_P[c]);
+        vel = arr_get(c, i, ui.arr_ram_v, ARR_V[c]);
+        len = arr_get(c, i, ui.arr_ram_l, ARR_L[c]);
+        slot = voice_on(pitch, vel, TIM_PIANO, 1);
+        if (slot >= 0) {
+            voices[slot].rel_scale = 0.3f;          /* a piano's short fade, not the game's 1.16 s */
+            voices[slot].atk_scale = 5.0f;          /* ~6 ms: the clip's own strike, not a click */
+            voices[slot].vmix = 0.55f;              /* a dozen notes at once: leave the soft clip alone */
+            voices[slot].off_at = now + arr_wait(len ? len : 1u);
+        }
+#ifdef PLAT_HOST
+        voices[arr_trace_slot].arr_class = w;
+        if (arr_trace_on)
+            printf("ARRTRACE idx=%u p=%u w=%u v=%u l=%u slot=%d steal=%d sw=%u\n",
+                   (unsigned)i, (unsigned)pitch, (unsigned)w, (unsigned)vel,
+                   (unsigned)len, arr_trace_slot, (int)arr_trace_stolen, (unsigned)arr_trace_stolen_class);
+#endif
+        ui.arr_last = pitch;
+        ui.sc_step = (uint8_t)((ui.sc_step + 1u) % NSONG_NOTES);
+        i++;
+        if (i >= n) { i = 0; ui.arr_tick = 0u; break; }
+        dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
+        if (dt) { ui.arr_tick = (uint8_t)(ui.arr_tick + dt); break; }
     }
-    ui.sc_step = (played + 1u) % NSONG_NOTES;
-    ui.sc_next_at = now + song_dur_ms((uint8_t)played);
+    ui.arr_idx = i;
+    dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
+    ui.sc_next_at = now + arr_wait(dt ? dt : 1u);
     ui.redraw = 1;
 }
 
@@ -1712,6 +1852,7 @@ static void input(void)
                     ui.sc_prev_carol = ui.carol;
                     ui.carol = ui.sc_rec;
                     ui.sc_on = 1; ui.sc_step = 0; ui.sc_next_at = plat_ms() + 400u;
+                    ui.arr_idx = 0; ui.arr_tick = 0;
                     app_say("PLAYING", CAROL_NAME[ui.carol]);
                 }
                 ui.redraw = 1;
@@ -1795,6 +1936,7 @@ static void input(void)
                 sc_off();
                 ui.sc_rec = (uint8_t)((ui.sc_rec + e + NCAROLS) % NCAROLS);
                 ui.carol = ui.sc_rec;
+                ui.arr_idx = 0; ui.arr_tick = 0;
                 app_say(CAROL_NAME[ui.sc_rec], "");
             } else if (k == EN_K1) sc_knob_turn(ui.sc_rec, 0u, e);
             else if (k == EN_K2) sc_knob_turn(ui.sc_rec, 1u, e);
@@ -3190,6 +3332,10 @@ void app_ui_init(void)
     ui.btn = plat_buttons();
     ui.st_n = 0; ui.st_pos = 0;
     ui.sc_rec = ui.carol; ui.sc_prev_carol = ui.carol; ui.sc_on = 0; ui.sc_step = 0;
+    ui.arr_idx = 0; ui.arr_tick = 0;
+#ifdef PLAT_HOST
+    arr_trace_on = getenv("FM1B_ARR_TRACE") != NULL;
+#endif
     ui.redraw = 1;
     snd_play_id(SND_CLIP_INTRO);         /* Santa's intro voice, once at boot on the title screen */
     app_say(APP_NAME, "");
@@ -3253,14 +3399,61 @@ static int sc_pair(const char *t, uint32_t *note, uint32_t *len)
     *note = a; *len = b;
     return 1;
 }
+static int sc_hex(uint8_t c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+/* One arrangement event: DTPPLLVVW, two hex digits per field and a voice
+ * digit (0 lead, 1 accompaniment, 2 bass). */
+static int sc_arr_token(const char *t, uint8_t *dt, uint8_t *p, uint8_t *l, uint8_t *v, uint8_t *w)
+{
+    int k, val[4];
+    for (k = 0; k < 8; k++) if (!t[k]) return 0;
+    if (t[8] < '0' || t[8] > '2' || t[9]) return 0;
+    for (k = 0; k < 4; k++) {
+        val[k] = sc_hex((uint8_t)t[k * 2]) * 16 + sc_hex((uint8_t)t[k * 2 + 1]);
+        if (val[k] < 0 || val[k] > 255) return 0;
+    }
+    *dt = (uint8_t)val[0]; *p = (uint8_t)val[1];
+    *l = (uint8_t)val[2]; *v = (uint8_t)val[3]; *w = (uint8_t)(t[8] - '0');
+    return 1;
+}
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint32_t at = 4u, note, len, nn = 0u, nb = 0u, part = 0u;
     char tok[16];
-    uint8_t slot;
-    if (n < 5u || p[0] != 0x7Du || p[1] != 0x53u || p[2] != 0x01u) return 0;
+    uint8_t slot, op;
+    if (n < 5u || p[0] != 0x7Du || p[1] != 0x53u) return 0;
+    op = p[2];
+    if (op != 0x01u && op != 0x02u) return 0;
     slot = p[3];
     if (slot >= SONG_N) return 1;
+    if (op == 0x02u) {
+        /* A full arrangement is too big for one 640-byte USB SysEx frame.
+         * F0 7D 53 02 SLOT PART PARTS <up to 55 events> F7, in order. */
+        uint16_t k, base;
+        uint8_t part, parts;
+        if (n < 7u) return 1;
+        part = p[4]; parts = p[5];
+        if (part >= parts || (uint32_t)part * ARR_CHUNK >= ARR_MAX) return 1;
+        at = 6u; base = (uint16_t)(part * ARR_CHUNK); k = 0;
+        while (at < n && sc_token(p, n, &at, tok)) {
+            if (sc_eq(tok, "arr") || sc_eq(tok, "name")) continue;
+            if (base + k >= ARR_MAX || !sc_arr_token(tok, &ui.arr_ram_dt[base + k],
+                                                     &ui.arr_ram_p[base + k], &ui.arr_ram_l[base + k],
+                                                     &ui.arr_ram_v[base + k], &ui.arr_ram_w[base + k])) return 1;
+            k++;
+        }
+        if (!k || part + 1u != parts) return 1;   /* the last part completes the song */
+        ui.arr_ram_n = (uint16_t)(base + k); ui.arr_slot = slot; ui.arr_loaded = 1;
+        ui.arr_idx = 0; ui.arr_tick = 0;
+        ui.song_loaded = (uint8_t)(ui.song_loaded | (1u << slot));
+        ui.redraw = 1; app_say("SONG LOADED", "");
+        return 1;
+    }
     while (at < n && sc_token(p, n, &at, tok)) {
         if (sc_eq(tok, "name")) { part = 3u; continue; }   /* a song file's name line */
         if (part == 3u) {                                  /* skip its words until a field */
@@ -3323,6 +3516,12 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "sc_rec")) *got = (int)ui.sc_rec;
     else if (!strcmp(what, "sc_playing")) *got = (int)ui.sc_on;
     else if (!strcmp(what, "song_loaded")) *got = (int)ui.song_loaded;
+    else if (!strcmp(what, "arr_n")) *got = (int)arr_count(ui.carol);
+    else if (!strcmp(what, "arr_ram")) *got = (int)ui.arr_loaded;
+    else if (!strcmp(what, "arr_idx")) *got = (int)ui.arr_idx;
+    else if (!strcmp(what, "arr_note")) *got = (int)ui.arr_last;
+    else if (!strcmp(what, "sat_peak")) *got = (int)(sc_sat_peak * 100.0f);
+    else if (!strcmp(what, "sat_pct")) *got = sc_sat_tot ? (int)(sc_sat_over * 100u / sc_sat_tot) : 0;
     else if (!strcmp(what, "sc_step")) *got = (int)ui.sc_step;
     else if (!strcmp(what, "sc_k1")) *got = (int)sc_knob_get(ui.sc_rec, 0u);
     else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);

@@ -24,9 +24,9 @@ wav songs.wav                            # listen: afplay kris-jangle/build/test
 tap PLAY
 wait 2400
 wavstop
-expect note 64                           # the loaded song, not Deck the Halls
+expect arr_note >0                       # the loaded MIDI arrangement plays
 expect sc_step >0
-expect backing_on 1                      # the game's own chords still play
+expect backing_on 0                      # the MIDI's chord notes play as piano, not as pad voices
 tap PLAY
 wait 60
 expect sc_playing 0

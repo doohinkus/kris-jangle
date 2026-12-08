@@ -1,0 +1,33 @@
+# SysEx frames from the computer load a full MIDI arrangement into a carol
+# slot in RAM: every note, its tick, length, velocity and voice. Build and run:
+#   tools/build.py kris-jangle --host
+#   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/arrangement.txt kris-jangle/build/host
+# The frame below is the first 39 events of songs/jingle-bells.txt's arr line, sent as one part.
+
+wait 800
+expect arr_ram 0
+sysex F0 7D 53 02 00 00 01 30 30 32 42 30 31 33 37 32 20 30 30 33 45 30 31 34 30 31 20 30 30 33 42 30 34 33 38 31 20 30 31 33 32 30 31 33 46 32 20 30 30 34 37 30 31 34 42 31 20 30 31 33 37 30 31 33 45 31 20 30 30 34 35 30 31 34 36 31 20 30 31 33 32 30 31 33 42 32 20 30 30 34 33 30 31 34 34 31 20 30 31 32 42 30 31 33 41 32 20 30 30 33 45 30 33 34 32 31 20 30 30 33 42 30 34 33 41 31 20 30 31 33 32 30 31 33 46 32 20 30 31 33 37 30 31 33 46 31 20 30 31 33 45 30 31 34 36 31 20 30 30 33 32 30 31 33 42 32 20 30 30 33 45 30 31 34 39 31 20 30 30 32 42 30 31 33 38 32 20 30 30 33 45 30 31 34 36 31 20 30 30 33 42 30 34 33 43 31 20 30 31 33 32 30 31 33 46 32 20 30 30 34 37 30 31 34 46 31 20 30 31 33 37 30 31 34 30 31 20 30 30 34 35 30 31 34 36 31 20 30 31 33 32 30 31 33 41 32 20 30 30 34 33 30 31 34 35 31 20 30 31 33 30 30 31 33 44 32 20 30 30 33 43 30 34 33 46 31 20 30 30 34 30 30 34 34 34 30 20 30 31 33 34 30 31 33 43 32 20 30 31 33 37 30 31 33 45 31 20 30 31 33 34 30 31 33 46 32 20 30 31 32 44 30 31 33 42 32 20 30 30 34 30 30 31 34 37 30 20 30 30 33 43 30 34 33 41 31 20 30 31 33 34 30 31 33 44 32 20 30 30 34 38 30 31 34 45 31 20 30 31 33 39 30 31 33 46 31 20 30 30 34 37 30 31 34 36 31 F7
+expect arr_ram 1
+expect song_loaded 1
+tap SEQ
+wait 60
+expect state 9
+expect sc_rec 1
+turn PRESET -1
+wait 60
+expect sc_rec 0
+expect arr_n 39
+tap PLAY
+wait 4000
+expect sc_playing 1
+expect arr_idx >0
+expect arr_note >0
+expect backing_on 0                      # the MIDI's chord notes play as piano, not as pad voices
+expect sat_pct <5                        # notes stack, but the soft clip barely touches them
+expect sat_peak >30                      # ...and the carol really is sounding (peak, x100)
+tap PLAY
+wait 60
+expect sc_playing 0
+tap HOME
+wait 60
+expect state 0

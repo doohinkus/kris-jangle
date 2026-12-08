@@ -26,18 +26,19 @@ export function attach(ctx) {
   pick.addEventListener("change", async () => {
     const f = pick.files[0];
     if (!f) return;
-    // The text files carry SPDX comments and a name line; the app only takes
-    // the notes and bass fields, so send exactly those.
-    const lines = (await f.text()).split(/\r?\n/)
-      .map(l => l.split("#")[0].trim())
-      .filter(l => /^(notes|bass)\b/.test(l));
-    const text = lines.join(" ").replace(/\s+/g, " ").trim();
-    if (!text) {
-      if (status) status(`${f.name} has no notes or bass lines`);
+    // Generated files carry an "arr" line with every MIDI event: send that as
+    // a full arrangement. Plain song files still send just notes and bass.
+    const lines = (await f.text()).split(/\r?\n/).map(l => l.split("#")[0].trim());
+    const arr = lines.find(l => /^arr\b/.test(l));
+    const kind = arr ? "arr" : "song";
+    const text = arr ? arr.replace(/^arr\s+/, "") : lines.filter(l => /^(notes|bass)\b/.test(l)).join(" ");
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean) {
+      if (status) status(`${f.name} has no song or arrangement data`);
       return;
     }
-    ctx.node.port.postMessage({ type: "app", text, slot: Number(slot.value) });
-    if (status) status(`Sent ${f.name} to slot ${Number(slot.value) + 1} — press SEQ, then PLAY`);
+    ctx.node.port.postMessage({ type: "app", text: clean, slot: Number(slot.value), kind });
+    if (status) status(`Sent ${f.name} (${kind}) to slot ${Number(slot.value) + 1} — press SEQ, then PLAY`);
     pick.value = "";
   });
   bar.insertBefore(btn, bar.querySelector("#reset"));

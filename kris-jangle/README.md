@@ -37,8 +37,10 @@ Edit `tracks/silent-night.txt` (including the fade and pause headers) and
 re-run `tools/gen_bed.py` to change the tune; no audio clip or flash layout
 changes are needed.
 
-**Santa Clause** on the HOME screen (press SEQ) plays the game's four carols
-exactly the way LISTEN does — same selected sound, note lengths and chords.
+**Santa Clause** on the HOME screen (press SEQ) plays the four carols' full
+MIDI arrangements: every note of the melody, all the accompanying notes and
+the bass, at their real ticks, lengths and velocities. The game's levels still
+use their 32-note lead lines, so scores and saved progress keep their meaning.
 PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 wear it like a
 record. Each knob has ten levels: 1 is clean and 10 is the strongest, and they
 clamp at the ends. K1 sweeps smoothly from a warm low-pass, through a resonant
@@ -49,17 +51,46 @@ television. SAVE keeps each carol's knobs. Tempo follows the global ALGO
 setting (1x/1.25x/1.5x), shown on the screen. Santa and Frosty move to the
 beat.
 
-The four songs are editable text in `songs/`: 32 `NOTE:STEPS` melody notes and
-a short bass line. Chords stay in `chord_data.h`, from the public-domain MIDIs.
-Run `python3 tools/gen_songs.py` after editing (`--check` verifies the header).
+`tools/midi_to_song.py` reads the four `.MID` files in `art/` and generates
+`chord_data.h` (every note at each lead onset) and `arrangement_data.h` (the
+full 540/526/338/232-note arrangements). `songs/*.txt` are generated, readable
+copies: a 32-note `NOTE:STEPS` lead line for gameplay, a bass line and an `arr`
+line of packed MIDI events. Run `python3 tools/midi_to_song.py` after changing
+a MIDI (`--check` verifies all the outputs). The Jingle Bells file in `art/`
+is **The Coventry Carol** (its file carries "Copyright © Glenn Jarrett"); its
+music plays in the Jingle Bells slot under the game's name; the notice is also
+carried in `fm1.toml`'s credits.
 
 **To hear an edit, no firmware rebuild:** `python3 tools/audition.py
-songs/deck-the-halls.txt --knobs 7,7,7` plays it through the real app and prints
-an `afplay` command for the WAV. In the browser emulator, switch on, pick the
-carol slot next to **Load song…**, choose the text file, then press **SEQ** and
-**PLAY**; the screen shows `SONG EDITED`. Both send the notes as SysEx into RAM,
-so a reboot clears them. To make an edit permanent, run `gen_songs.py`, rebuild
-and install.
+songs/deck-the-halls.txt --knobs 7,7,7` plays the generated arrangement through
+the real app and prints an `afplay` command for the WAV. In the browser emulator,
+switch on, pick the carol slot next to **Load song…**, choose the text file,
+then press **SEQ** and **PLAY**; the screen shows `SONG EDITED`. Both send the
+data as SysEx into RAM, so a reboot clears them. To make an edit permanent,
+change the MIDI, run `midi_to_song.py`, rebuild and install.
+
+Santa Clause plays the arrangement on the piano it was written for: every MIDI
+note at its own pitch, velocity and written length, with a short piano fade.
+The old lead/pad/bass split is gone from the record player, so its sound no
+longer follows the selected sound; the game's own demo and levels are unchanged.
+`piano-c4.wav` is in fact a C5 sample, so `PIANO_BASE` is 72, and
+`tools/pitch_test.py --check` plays C4 and E5 through the app and fails if
+either is more than 25 cents off. A carol sounds a dozen notes at once, so
+each of its voices is mixed at 0.55 with a ~6 ms onset and a low-pass that
+follows the pitch: at full level the sum reached 1.57 before the soft clip,
+whose knee it is at 0.68, and every onset was being bent — `tests/arrangement.txt`
+now expects the soft clip to bend under 5% of the samples it renders.
+
+**Investigating the arrangement's sound (Step 1 of the MIDI-fidelity hunt):**
+`python3 tools/check_arrays.py` reports each carol's voice split, the busiest
+moment (using the MIDI's lengths and the app's piano fade), and how its lead
+notes compare with the MIDI's own melody; `--check` fails if the header is
+stale. `python3 tools/trace_arrangement.py songs/jingle-bells.txt --slot 0`
+runs the host with `FM1B_ARR_TRACE` set and writes a CSV of every scheduled
+note, its voice slot and any voice it displaced, then compares the lead notes
+with the MIDI. `audition.py --peaks` prints the strongest pitches in each
+window of its WAV. These are diagnostics: the tools measure the sound, they do
+not change it.
 
 LFO shows the badge: a QR code on the FM-1's screen that opens a page
 on the phone with the carol and the level in the address. The page is the
@@ -103,10 +134,15 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tracks/silent-night.txt` | The background carol: an original, quiet arrangement of the public-domain tune — tune, bass, chords and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
 | `bed_data.h` | The generated track: note, chord and percussion arrays made from the text above |
 | `tools/gen_bed.py` | Compiles the text track into `bed_data.h`; `--check` says if the header is stale |
-| `songs/*.txt` | The four Santa Clause songs: 32 melody notes with lengths in eighths and a bass line, as text |
-| `song_data.h` | The generated songs: notes, durations and bass, made from `songs/*.txt` |
-| `tools/gen_songs.py` | Compiles the songs into `song_data.h`; `--check` says if the header is stale |
-| `tools/audition.py` | Loads one `songs/*.txt` through the host app and writes a WAV you can hear; `--knobs 2,2,2` adds wear |
+| `tests/arrangement.txt` | A SysEx frame loads the first 39 events of a full MIDI arrangement into a carol slot in RAM and the record plays them |
+| `songs/*.txt` | Generated, readable copies: 32 lead notes with lengths in eighths, a bass line and an `arr` line of packed MIDI events |
+| `song_data.h` | The generated 32-note lead, durations and bass for the game's levels |
+| `chord_data.h` | The generated accompaniment: every note at each of the 32 lead onsets, with velocity and length |
+| `arrangement_data.h` | The generated full arrangements: every MIDI note's tick, length, velocity and voice |
+| `tools/midi_to_song.py` | Compiles `art/*.mid` into all three headers and the text copies; `--check` says if any output is stale (`gen_songs.py` is a compatibility shim) |
+| `tools/audition.py` | Loads one `songs/*.txt` through the host app and writes a WAV you can hear; `--knobs 7,7,7` adds wear, `--peaks` prints its strongest pitches |
+| `tools/check_arrays.py` | The static half of the bug-hunt harness: voice split, note overlap and lead notes vs the MIDI; `--check` says if the header is stale |
+| `tools/trace_arrangement.py` | The runtime half: a host trace of every scheduled note, its voice slot and any voice it stole, as CSV; `--strict` fails on lead mismatches |
 | `web/emu/app.js`, `web/emu/app_worklet.js` | The emulator's **Load song…** control: sends a text file to the app as SysEx |
 | `tools/gen_qr.py` | Makes the QR codes (`qr_data.h`), one a carol and a level; `--check` says if the header is stale |
 | `tools/qrcodegen.py` | Project Nayuki's QR generator (MIT), kept as it is: the codes are made with it |
@@ -115,7 +151,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `art/gen_page_art.py` | The badge page's art: the card cut out of the reference drawing, the pixel headings, the paper ornaments, the sky's stars and the icons |
 | `art/reference-badge.jpeg` | The badge page's reference drawing: the mock the page was designed from. `art/gen_page_art.py` cuts the ice card out of it (the sky flooded away, the paper flattened, the mock's own text and characters erased, the green `SAVED` seal kept) |
 | `art/png2c.py` | The converter: the PNGs (and the hand-drawn ones) into `sprite_data.h` |
-| `art/make_chords.py`, `art/*.mid`, `chord_data.h` | The demo's accompaniment: the other notes at each of the 32 melody onsets in the four public-domain carol MIDI files, played softly under the melody. The player still replays just the melody |
+| `art/*.mid` | The source arrangements; `jingle-bells-keyboard.mid` is The Coventry Carol (Copyright © Glenn Jarrett) and supplies the Jingle Bells slot's music |
 | `art/frosty_melt1.png`, `art/frosty_melt2.png` | Frosty's two melting poses: the first miss and the second, traced pixel by pixel from the reference sheet in Aseprite (`art/frosty-melt1.aseprite`, `art/frosty-melt2.aseprite`), in the same palette as his standing pose |
 | `docs/MANUAL.md` | The manual |
 | `site/landing.md` | The site's front page |

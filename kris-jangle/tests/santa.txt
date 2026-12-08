@@ -29,8 +29,8 @@ tap PLAY
 wait 700
 expect sc_playing 1
 expect sc_step >0
-expect note >0                           # the game's own demo voice
-expect backing_on 1                      # and the carol's own chords
+expect arr_note >0                       # the MIDI's notes play on piano
+expect backing_on 0                      # no pad voices: the chords are piano notes too
 wavstop
 expect peak_db_min -55
 tap PLAY
