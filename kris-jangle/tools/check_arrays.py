@@ -131,8 +131,9 @@ def max_simultaneous(arr, carol, tail=None):
     """Most notes sounding at once.
 
     tail=None uses ARR_L, the length the MIDI wrote. A number adds the app's
-    piano fade to each note: 0.35 s (rel_scale 0.3, rlim * 1.5), about 2
-    eighths at 1x and 3 at 1.5x. That is the number that can starve NVOICES.
+    piano fade to each note: 0.35 s (rel_scale 0.3, rlim * 1.5), about 4
+    sixteenths at 1x and about 6 at 1.5x. That is the number that can
+    starve NVOICES.
     """
     if tail is None:
         spans = [(t, t + max(1, arr["l"][carol][i]))
@@ -153,7 +154,7 @@ def max_simultaneous(arr, carol, tail=None):
     return peak
 
 
-TAILS = ((1.0, 2), (1.25, 3), (1.5, 3))   # tempo multiplier, piano fade in eighths (rounded up)
+TAILS = ((1.0, 4), (1.25, 6), (1.5, 6))   # tempo multiplier, piano fade in sixteenths (rounded up)
 
 
 def analyze(arr):

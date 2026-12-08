@@ -26,10 +26,11 @@ BASE = pathlib.Path(__file__).resolve().parent.parent
 ART = BASE / "art"
 SONGS = BASE / "songs"
 STEP = 128                            # ticks per eighth (MIDI division 256)
+GRID = 64                             # the record plays sixteenths: STEP 64
 MAX_CHORD = 5
 MAX_ARR = 600
 ORDER = [
-    ("jingle-bells", "jingle-bells.mid", "text"),
+    ("jingle-bells", "jingle-bells.mid", "score"),
     ("deck-the-halls", "deck-the-halls.mid", "text"),
     ("merrily-on-high", "ding-dong-merrily-on-high.mid", "text"),
     ("o-christmas-tree", "o-christmas-tree.mid", "text"),
@@ -52,16 +53,16 @@ def midi_notes(path):
     return sorted(out)
 
 
-def midi_eighth_ms(path):
-    """One eighth in milliseconds at the MIDI's own opening tempo.
+def midi_sixteenth_ms(path):
+    """One sixteenth in milliseconds at the MIDI's own opening tempo.
 
     The file may mark more tempos later (Deck the Halls ritards to 90); the
     app plays one straight grid, so the opening tempo is the song's speed."""
     mid = mido.MidiFile(str(path))
     for msg in mid.merged_track:
         if msg.type == "set_tempo":
-            return max(40, min(800, round(msg.tempo / 1000 / 2)))
-    return 180
+            return max(20, min(400, round(msg.tempo / 1000 / 4)))
+    return 90
 
 
 def read_text(name):
@@ -91,7 +92,7 @@ def build():
     data, texts = [], []
     for ci, (name, midi, origin) in enumerate(ORDER):
         ns = midi_notes(ART / midi)
-        e_ms = midi_eighth_ms(ART / midi)
+        e_ms = midi_sixteenth_ms(ART / midi)
         groups = {}
         for n in ns:
             groups.setdefault(n[0], []).append(n)
@@ -111,6 +112,19 @@ def build():
             for tick in lead_ticks[:8]:
                 low = [n for n in ns if n[0] <= tick and n[2] <= 52]
                 bass.append((low[-1][2], 4) if low else (48, 4))
+        elif origin == "score":
+            # the whole song is the MIDI: the game's 32-note lead is simply
+            # its first 32 onsets, top note of any chord, as the score wrote
+            lead_events = []
+            for tick in sorted(groups):
+                lead_events.append(max(groups[tick], key=lambda n: n[2]))
+                if len(lead_events) == 32:
+                    break
+            if len(lead_events) < 32:
+                raise ValueError(f"{midi}: only {len(lead_events)} score notes")
+            lead = [(n[2], eighths(n[1])) for n in lead_events]
+            lead_ticks = [n[0] for n in lead_events]
+            _, bass = read_text(name)      # the eight stride notes stay as tuned
         else:
             lead, bass = read_text(name)
             lead_ticks = []
@@ -135,20 +149,21 @@ def build():
                 table.append([n[field] for n in others] + [0] * (MAX_CHORD - len(others)))
             cl.append([eighths(n[1]) for n in others] + [0] * (MAX_CHORD - len(others)))
 
-        # the entire arrangement: delta ticks from the previous event, in eighths
+        # the entire arrangement: delta sixteenths from the previous event —
+        # the grid is sixteenths so dots and eighths survive the conversion
         lead_at = set(lead_ticks)
-        at = arr_p = arr_len = arr_vel = arr_voice = []
         at, arr_p, arr_len, arr_vel, arr_voice = [], [], [], [], []
         prev = 0
         for n in ns[:MAX_ARR]:
-            at.append((n[0] - prev) // STEP)
+            q = (n[0] + GRID // 2) // GRID          # onset, quantised
+            at.append(q - prev)
+            prev = q
             arr_p.append(n[2])
-            arr_len.append(max(1, n[1] // STEP))
+            arr_len.append(max(1, (n[1] + GRID // 2) // GRID))
             arr_vel.append(n[3])
             tick, _, pitch, vel = n
             arr_voice.append(0 if tick in lead_at and vel >= 67 and pitch >= 62
                              else 2 if pitch <= 52 else 1)
-            prev = n[0]
         data.append(dict(notes=[p for p, _ in lead], dur=[d for _, d in lead], bass=bass,
                          cn=cn, cp=cp, cv=cv, cl=cl, e=e_ms,
                          an=len(at), at=at, ap=arr_p, al=arr_len, av=arr_vel, aw=arr_voice))
@@ -202,9 +217,9 @@ def build():
                   "static const uint8_t ARR_W[ARR_NCAROLS][ARR_MAX] = {",
                   ",\n".join("    {" + ", ".join(str(v) for v in d["aw"]) + "}" for d in data) + "};",
                   "",
-                  "/* one eighth in milliseconds at each carol's own MIDI tempo"
-                  " (tools/midi_to_song.py) */",
-                  "static const uint16_t ARR_EIGHTH_MS[ARR_NCAROLS] = {" +
+                  "/* one sixteenth in milliseconds at each carol's own MIDI tempo"
+                  " (tools/midi_to_song.py); the record plays a sixteenth grid */",
+                  "static const uint16_t ARR_SIXTEENTH_MS[ARR_NCAROLS] = {" +
                   ", ".join(str(d["e"]) for d in data) + "};"])
     return ({"song_data.h": song, "chord_data.h": chord, "arrangement_data.h": arr},
             {name: text for (name, _, _), text in zip(ORDER, texts)})

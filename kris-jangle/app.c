@@ -1085,7 +1085,7 @@ static struct {
     uint16_t arr_ram_n;
     uint8_t arr_ram_dt[ARR_MAX], arr_ram_p[ARR_MAX], arr_ram_l[ARR_MAX], arr_ram_v[ARR_MAX], arr_ram_w[ARR_MAX];
     uint16_t arr_idx;                                 /* next event in the record's arrangement */
-    uint8_t arr_tick, arr_last;                       /* position in eighths, last lead pitch (tests) */
+    uint8_t arr_tick, arr_last;                     /* position in sixteenths, last lead pitch (tests) */
     uint32_t frame;
     char msg[24];                      /* last announcement, drawn as an overlay */
     uint32_t msg_until;
@@ -1302,9 +1302,11 @@ static uint8_t arr_get(uint8_t c, uint16_t i, const uint8_t *ram, const uint8_t 
 }
 static uint32_t arr_wait(uint8_t c, uint8_t dt)
 {
-    /* the carol's own eighth, from its MIDI's opening tempo (ARR_EIGHTH_MS).
-     * ALGO's demo speed does not touch the record: it plays as written. */
-    uint32_t ms = (uint32_t)dt * ARR_EIGHTH_MS[c % ARR_NCAROLS];
+    /* the carol's own sixteenth, from its MIDI's opening tempo
+     * (ARR_SIXTEENTH_MS): the record plays a sixteenth grid, so dots and
+     * eighths survive it. ALGO's demo speed does not touch the record:
+     * it plays as written. */
+    uint32_t ms = (uint32_t)dt * ARR_SIXTEENTH_MS[c % ARR_NCAROLS];
     return ms ? ms : 20u;
 }
 

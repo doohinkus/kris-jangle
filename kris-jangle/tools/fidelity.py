@@ -36,29 +36,29 @@ AUDIO_TOP = 0.40          # ...and lead the spectrum at least this often
 # References: (eighth, MIDI, length in eighths). Written from the scores,
 # one period each; octave placement per the ABC's own register.
 
-# Jingle Bells: reference = the printed-score melody (Wikimedia Commons,
-# Hyacinth, public domain) in art/jingle-bells-verse.mid / -chorus.mid, top
-# voice of the vocal/choir track. The generator arranges the SAME source, so
-# this checks the MIDI -> songs/*.txt -> header conversion (quantise, fold,
-# steal-class tags) stays true to it -- not that the tune is a guess.
-import importlib.util as _ilu
-_gspec = _ilu.spec_from_file_location("gen_jingle_midi", str(BASE / "tools" / "gen_jingle_midi.py"))
-_gmod = _ilu.module_from_spec(_gspec)
-_gspec.loader.exec_module(_gmod)
+# Jingle Bells: reference = the homr reading of Jingle_Bells_C_Major.pdf,
+# committed as art/jingle-bells.musicxml -- the score the record now comes
+# from. The expected note list is read straight from it (all voices whole),
+# on the app's own sixteenth grid, so this is the fidelity v2 check: every
+# note, onset and duration, not just a melody line.
+MUSICXML_REFS = {"jingle-bells": "jingle-bells.musicxml"}
 
 
-def _jb_source_melody():
-    import mido
-    v = mido.MidiFile(str(BASE / "art" / "jingle-bells-verse.mid"))
-    c = mido.MidiFile(str(BASE / "art" / "jingle-bells-chorus.mid"))
-    v_mel, v_len = _gmod.voice_line(v.tracks[1])
-    c_mel, _ = _gmod.voice_line(c.tracks[1])
-    ref = [(e, p, d) for e, d, p in v_mel]
-    ref += [(e + v_len, p, d) for e, d, p in c_mel]
-    return ref
+def _musicxml_ref(fname):
+    import xml.etree.ElementTree as ET
+    sys.path.insert(0, str(BASE / "tools"))
+    import musicxml_to_midi as mx
+    root = ET.parse(BASE / "art" / fname).getroot()
+    parts = mx.parse_parts(root)
+    shift = mx.choose_shift(parts, 41, 77)
+    ev = []
+    for _, notes in parts:
+        ev += [(o // 64, min(77, max(41, p + shift)), max(1, d // 64))
+               for o, d, p, _ in notes]
+    return sorted(ev)
 
 
-JB_FULL = _jb_source_melody()
+JB_FULL = [(t // 2, p, (l + 1) // 2) for t, p, l in _musicxml_ref(MUSICXML_REFS["jingle-bells"])]
 
 # Deck the Halls, trad. (ABC "Deck the Halls [D]", Thornton Rose 2001 via
 # trillian.mit.edu; 16 bars; F# and C# are the key signature).
@@ -118,9 +118,9 @@ REFS = {
 SLOT = {"jingle-bells": 0, "deck-the-halls": 1, "merrily-on-high": 2, "o-christmas-tree": 3}
 
 
-def load_events(name):
-    """[(eighths, pitch, len)] for every event of the ROM arrangement, from
-    the generated songs/*.txt arr line."""
+def load_events16(name):
+    """[(sixteenth, pitch, len)] straight from the generated arr line: the
+    record's own grid, nothing rounded."""
     arr = [l.split(" ", 1)[1] for l in (SONGS / (name + ".txt")).read_text().splitlines()
            if l.startswith("arr ")]
     if not arr:
@@ -130,6 +130,13 @@ def load_events(name):
         t += int(tok[0:2], 16)
         ev.append((t, int(tok[2:4], 16), max(1, int(tok[4:6], 16))))
     return ev
+
+
+def load_events(name):
+    """[(eighths, pitch, len)] for every event of the ROM arrangement. The
+    arr is on the sixteenth grid; positions round back to eighths for the
+    older references -- full_check below works on the raw sixteenths."""
+    return [((t + 1) // 2, p, max(1, (l + 1) // 2)) for t, p, l in load_events16(name)]
 
 
 def sounding_top(ev):
@@ -159,9 +166,10 @@ def melody_seq(ev):
 
 
 def eighth_ms():
-    """Per-carol eighth length, straight from the generated header."""
-    m = re.search(r"ARR_EIGHTH_MS\[ARR_NCAROLS\] = \{([^}]*)\}", HEADER.read_text())
-    return [int(x) for x in m.group(1).split(",")] if m else [250] * 4
+    """Per-carol eighth length, straight from the generated header: the
+    table itself is now the sixteenth (ARR_SIXTEENTH_MS), doubled here."""
+    m = re.search(r"ARR_SIXTEENTH_MS\[ARR_NCAROLS\] = \{([^}]*)\}", HEADER.read_text())
+    return [2 * int(x) for x in m.group(1).split(",")] if m else [250] * 4
 
 
 def onset_match(ev, ref, window=1):
@@ -339,6 +347,30 @@ def audio_check(wav, ref, match, ms_per_eighth):
     return heard / tot, lead / tot
 
 
+def full_check(ev, ref, tol=1):
+    """The v2 gate: every note of the score, whole, on the device's own
+    sixteenth grid. A note passes when one with its exact pitch starts
+    within +-tol sixteenths of its written place, and its written length
+    survives. No transposition or offset search: the same pipeline produced
+    both sides, so the honest pass is exact and silence is impossible."""
+    starts = {}
+    for t, p, l in ev:
+        starts.setdefault(t, []).append((p, l))
+    on = dur = 0
+    miss = []
+    for rt, rp, rl in ref:
+        cands = [(p, l) for t in range(rt - tol, rt + tol + 1)
+                 for (p, l) in starts.get(t, ()) if p == rp]
+        if cands:
+            on += 1
+            if any(abs(l - rl) <= tol for _, l in cands):
+                dur += 1
+        else:
+            miss.append((rt, rp, rl))
+    n = max(1, len(ref))
+    return on / n, dur / n, miss
+
+
 def main():
     audio = "--audio" in sys.argv
     strict = "--strict" in sys.argv
@@ -352,6 +384,15 @@ def main():
             continue
         print(f"{name}: {len(ev)} events, {max(t for t, _, _ in ev)} eighths, "
               f"{eighths[SLOT[name]]} ms per eighth")
+        if name in MUSICXML_REFS:
+            ref16 = _musicxml_ref(MUSICXML_REFS[name])
+            fo, fd, fmiss = full_check(load_events16(name), ref16)
+            ok = fo >= THRESHOLD and fd >= THRESHOLD
+            print(f"  {'ok  ' if ok else 'FAIL'} score v2: {len(ref16)} notes whole,"
+                  f" onsets {fo * 100:.0f}%  durations {fd * 100:.0f}%")
+            if not ok:
+                fails += 1
+                print(f"       misses (sixteenth, midi, len): {fmiss[:8]}")
         for label, ref in refs:
             frac, off, tr, miss = onset_match(ev, ref)
             cont = contour_match(ev, ref)[0]
