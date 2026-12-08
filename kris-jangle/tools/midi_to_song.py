@@ -40,9 +40,9 @@ ORDER = [
 NAMES = ["JINGLE BELLS", "DECK THE HALLS", "CAROL OF BELLS", "O CHRISTMAS TREE"]
 # The LEVEL CLEAR flourish is each carol's own hook, as the score wrote it:
 # Jingle Bells' refrain starts at bar 17 ("jingle bells, jingle bells,
-# jingle all-"), Deck's "fa la la" run at bar 9; the other two prints are
-# their hook from bar 1. Eighths from the start, into the melody's onsets.
-CLEAR_START = {"jingle-bells": 128, "deck-the-halls": 64}
+# jingle all-"); the other three are their hooks from bar 1. Eighths from
+# the start, into the melody's onsets.
+CLEAR_START = {"jingle-bells": 128}
 CLEAR_LEN = 8
 
 

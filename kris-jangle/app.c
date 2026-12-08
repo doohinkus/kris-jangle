@@ -2126,8 +2126,8 @@ static void tick_game(void)
             }
         }
         /* The level clear's own little flourish: the carol's HOOK -- Jingle
-         * Bells' "jingle all the way" refrain, Deck's "fa la la" run, the
-         * other two their opening motif -- as the score wrote it, on piano
+         * Bells' "jingle all the way" refrain, the other three their
+         * opening notes -- as the score wrote it, on piano
          * with the few notes that sound under each, at the demo's tempo. */
         if (ui.state == ST_RESULT && ui.clear_idx < 8u && now >= ui.clear_at) {
             ci = ui.clear_idx;
