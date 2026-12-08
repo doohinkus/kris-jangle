@@ -118,16 +118,17 @@ def main():
         print(f"  high lead notes (>= {check.HIGH}): "
               + ", ".join(f"[{e['idx']}]{e['p']}" for e in high[:12]))
     if expected:
-        print(f"  lead notes, app : {' '.join(str(x) for x in leads[:32])}")
+        print(f"  notes sounded, app : {' '.join(str(x) for x in leads[:32])}")
         print(f"  melody rule     : {' '.join(str(x) for x in expected)}")
         print(f"  MIDI highest    : {' '.join(str(x) for x in highest)}")
-        print(f"  lead mismatches (loudest): {len(mismatch)} of {len(paired)}")
+        print(f"  off the onset's loudest: {len(mismatch)} of {len(paired)}"
+              " (faithful playback sounds every note, not just the loudest)")
 
     if failed:
         print(r.stdout + r.stderr, file=sys.stderr)
         return 1
     if a.strict and mismatch:
-        print(f"FAIL {len(mismatch)} lead notes differ from the MIDI", file=sys.stderr)
+        print(f"FAIL {len(mismatch)} onsets sound no note that is their loudest", file=sys.stderr)
         return 1
     return 0
 

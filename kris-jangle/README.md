@@ -79,7 +79,16 @@ either is more than 25 cents off. A carol sounds a dozen notes at once, so
 each of its voices is mixed at 0.55 with a ~6 ms onset and a low-pass that
 follows the pitch: at full level the sum reached 1.57 before the soft clip,
 whose knee it is at 0.68, and every onset was being bent — `tests/arrangement.txt`
-now expects the soft clip to bend under 5% of the samples it renders.
+now expects the soft clip to bend under 1% of the samples it renders.
+
+On top of the piano the record keeps a drummer: one bar of kick, snare and hat
+per carol, swung sixteenths at the record's tempo, played by the synth kick and
+shaker the waiting-screen bed already had plus a snare made for it. The bar is
+written in `tools/midi_to_song.py`, or `--style FILE` takes it from a Yamaha
+arranger style: `tools/yam_style.py` reads the style's MIDI and its CASM channel
+map and quantises one Main onto the grid (`tests/sty_test.py` proves the reader
+against a style it writes). A style holds patterns, not audio, so no sound of
+Yamaha's comes with it.
 
 **Investigating the arrangement's sound (Step 1 of the MIDI-fidelity hunt):**
 `python3 tools/check_arrays.py` reports each carol's voice split, the busiest
@@ -134,7 +143,8 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tracks/silent-night.txt` | The background carol: an original, quiet arrangement of the public-domain tune — tune, bass, chords and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
 | `bed_data.h` | The generated track: note, chord and percussion arrays made from the text above |
 | `tools/gen_bed.py` | Compiles the text track into `bed_data.h`; `--check` says if the header is stale |
-| `tests/arrangement.txt` | A SysEx frame loads the first 39 events of a full MIDI arrangement into a carol slot in RAM and the record plays them |
+| `tests/arrangement.txt` | A SysEx frame loads the first 39 events of a full MIDI arrangement into a carol slot in RAM, the record plays them, and the band keeps its beat |
+| `tests/sty_test.py` | The style reader, proven on a style it writes: 16 steps, tempo, the swing it recovers, the backbeat, the CASM remap of a bass channel |
 | `songs/*.txt` | Generated, readable copies: 32 lead notes with lengths in eighths, a bass line and an `arr` line of packed MIDI events |
 | `song_data.h` | The generated 32-note lead, durations and bass for the game's levels |
 | `chord_data.h` | The generated accompaniment: every note at each of the 32 lead onsets, with velocity and length |
@@ -142,6 +152,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tools/midi_to_song.py` | Compiles `art/*.mid` into all three headers and the text copies; `--check` says if any output is stale (`gen_songs.py` is a compatibility shim) |
 | `tools/audition.py` | Loads one `songs/*.txt` through the host app and writes a WAV you can hear; `--knobs 7,7,7` adds wear, `--peaks` prints its strongest pitches |
 | `tools/check_arrays.py` | The static half of the bug-hunt harness: voice split, note overlap and lead notes vs the MIDI; `--check` says if the header is stale |
+| `tools/yam_style.py` | Reads a Yamaha arranger style (`.sty`/`.prs`) for its beat: the MIDI, the CASM channel map, and one Main quantised onto swung sixteenths |
 | `tools/trace_arrangement.py` | The runtime half: a host trace of every scheduled note, its voice slot and any voice it stole, as CSV; `--strict` fails on lead mismatches |
 | `web/emu/app.js`, `web/emu/app_worklet.js` | The emulator's **Load song…** control: sends a text file to the app as SysEx |
 | `tools/gen_qr.py` | Makes the QR codes (`qr_data.h`), one a carol and a level; `--check` says if the header is stale |

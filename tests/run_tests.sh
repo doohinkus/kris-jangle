@@ -291,6 +291,8 @@ run host-dbgstats sh -c "mkdir -p $OUT/dbgstats && $H/template_host tests/dbgsta
 # Kris Jangle's carol data (the Step-1 bug-hunt harness): the generated headers must match the source MIDIs
 run kris-song-data "$PY" kris-jangle/tools/midi_to_song.py --check
 run kris-arr-data "$PY" kris-jangle/tools/check_arrays.py --check
+# the arranger-style reader that supplies a record's beat
+run kris-style "$PY" kris-jangle/tests/sty_test.py
 # its piano clip is named c4 but plays C5: check the app plays C4 and E5 at the right pitch
 run kris-pitch sh -c "$PY tools/build.py kris-jangle --host >/dev/null && \
     $PY kris-jangle/tools/pitch_test.py --check"

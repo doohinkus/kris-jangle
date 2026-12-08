@@ -13,12 +13,21 @@ songs/*.txt. Run --check to verify every output is current.
 
     python3 tools/midi_to_song.py
     python3 tools/midi_to_song.py --check
+    python3 tools/midi_to_song.py --style art/ChristmasSwing1.S418.prs
+
+A carol's beat is written below, or taken from a Yamaha arranger style with
+--style: tools/yam_style.py reads the style's Main for where its drummer puts
+the kick, the snare and the hat, and how swung they are. The style's own
+sounds do not cross -- it carries none.
 """
 import argparse
 import pathlib
 import sys
 
 import mido
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import yam_style                                 # the same reader tools/../tests/sty_test.py proves
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 ART = BASE / "art"
@@ -72,8 +81,60 @@ def cell(rows, indent="    "):
     return [indent + "{" + ", ".join(str(v) for v in row) + "}," for row in rows]
 
 
-def build():
+# Each carol's beat: kick, snare and hat over one bar of swung sixteenths, the
+# steps 0..9. A carol wants a brush, not a march -- the kick keeps two beats a
+# bar, the snare answers on 2 and 4, and the hat walks the quarters with a
+# lighter swing note between. tools/midi_to_song.py --style replaces these with
+# the groove a Yamaha arranger style actually plays.
+GROOVES = {
+    "jingle-bells": {
+        "kick":   [8, 0, 0, 0, 0, 0, 5, 0, 7, 0, 0, 0, 0, 0, 4, 0],
+        "snare":  [0, 0, 0, 0, 4, 0, 0, 3, 0, 0, 0, 0, 5, 0, 0, 3],
+        "hat":    [5, 0, 3, 0, 5, 0, 3, 0, 5, 0, 3, 0, 5, 0, 3, 0],
+        "swing": 58,
+    },
+    "deck-the-halls": {
+        "kick":   [8, 0, 0, 0, 0, 0, 0, 5, 7, 0, 0, 0, 0, 0, 5, 0],
+        "snare":  [0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0],
+        "hat":    [5, 0, 4, 0, 5, 0, 4, 0, 5, 0, 4, 0, 5, 0, 4, 0],
+        "swing": 54,
+    },
+    "merrily-on-high": {
+        "kick":   [8, 0, 0, 6, 0, 0, 7, 0, 8, 0, 0, 6, 0, 0, 7, 0],
+        "snare":  [0, 0, 0, 0, 5, 0, 0, 4, 0, 0, 0, 0, 6, 0, 0, 4],
+        "hat":    [6, 0, 4, 0, 6, 0, 4, 0, 6, 0, 4, 0, 6, 0, 4, 0],
+        "swing": 60,
+    },
+    "o-christmas-tree": {
+        "kick":   [7, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0],
+        "snare":  [0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0],
+        "hat":    [4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0],
+        "swing": 54,
+    },
+}
+BAND_STEPS = 16
+
+
+def style_groove(path, main):
+    """A Yamaha style's Main, averaged into one 16-step groove."""
+    try:
+        b = yam_style.beat(pathlib.Path(path).read_bytes(), main)
+    except (OSError, yam_style.StyleError) as e:
+        sys.exit(f"{path}: {e}")
+    lines = {}
+    for line in ("kick", "snare", "hat"):
+        col = "shaker" if line == "hat" else line
+        steps = [max(bar[col][s] for bar in b["bars"]) if b["bars"] else 0
+                 for s in range(b["steps"])]
+        steps = steps[:BAND_STEPS] + [0] * max(0, BAND_STEPS - len(steps))
+        lines[line] = steps
+    print(f"beat from {path}: {b['name']}, {b['tempo']:.0f} bpm, swing {b['swing']:.2f}")
+    return dict(lines, swing=round(b["swing"] * 100))
+
+
+def build(style_path=None, main="main a"):
     data, texts = [], []
+    from_style = style_groove(style_path, main) if style_path else None
     for ci, (name, midi, origin) in enumerate(ORDER):
         ns = midi_notes(ART / midi)
         groups = {}
@@ -134,7 +195,7 @@ def build():
                              else 2 if pitch <= 52 else 1)
             prev = n[0]
         data.append(dict(notes=[p for p, _ in lead], dur=[d for _, d in lead], bass=bass,
-                         cn=cn, cp=cp, cv=cv, cl=cl,
+                         cn=cn, cp=cp, cv=cv, cl=cl, band=from_style or GROOVES[name],
                          an=len(at), at=at, ap=arr_p, al=arr_len, av=arr_vel, aw=arr_voice))
         arr_hex = " ".join(f"{t:02X}{p:02X}{l:02X}{v:02X}{w}" for t, p, l, v, w in
                            zip(at, arr_p, arr_len, arr_vel, arr_voice))
@@ -156,7 +217,7 @@ def build():
         ])
 
     song = header(["#define SONG_N 4u", "#define SONG_LEN 32u", "#define SONG_BASS_N 8u", "",
-                   "static const uint8_t SONG_NOTES[SONG_N][8][4] = {"]
+                  "static const uint8_t SONG_NOTES[SONG_N][8][4] = {"]
                   + [",\n".join(["    {" + ", ".join("{" + ", ".join(str(v) for v in d["notes"][p * 4:p * 4 + 4])
                                                 + "}" for p in range(8)) + "}" for d in data]) + "};",
                      "static const uint8_t SONG_DUR[SONG_N][SONG_LEN] = {",
@@ -184,7 +245,17 @@ def build():
                   "static const uint8_t ARR_V[ARR_NCAROLS][ARR_MAX] = {",
                   ",\n".join("    {" + ", ".join(str(v) for v in d["av"]) + "}" for d in data) + "};",
                   "static const uint8_t ARR_W[ARR_NCAROLS][ARR_MAX] = {",
-                  ",\n".join("    {" + ", ".join(str(v) for v in d["aw"]) + "}" for d in data) + "};"])
+                  ",\n".join("    {" + ", ".join(str(v) for v in d["aw"]) + "}" for d in data) + "};",
+                  "",
+                  f"#define BAND_STEPS {BAND_STEPS}u   /* sixteenths in a record's bar */",
+                  "static const uint8_t BAND_KICK[ARR_NCAROLS][BAND_STEPS] = {",
+                  ",\n".join("    {" + ", ".join(str(v) for v in d["band"]["kick"]) + "}" for d in data) + "};",
+                  "static const uint8_t BAND_SNARE[ARR_NCAROLS][BAND_STEPS] = {",
+                  ",\n".join("    {" + ", ".join(str(v) for v in d["band"]["snare"]) + "}" for d in data) + "};",
+                  "static const uint8_t BAND_HAT[ARR_NCAROLS][BAND_STEPS] = {",
+                  ",\n".join("    {" + ", ".join(str(v) for v in d["band"]["hat"]) + "}" for d in data) + "};",
+                  "static const uint8_t BAND_SWING[ARR_NCAROLS] = {" +
+                  ", ".join(str(d["band"]["swing"]) for d in data) + "};"]);
     return ({"song_data.h": song, "chord_data.h": chord, "arrangement_data.h": arr},
             {name: text for (name, _, _), text in zip(ORDER, texts)})
 
@@ -192,8 +263,10 @@ def build():
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--check", action="store_true", help="fail if a generated file is stale")
+    ap.add_argument("--style", help="take the beat from a Yamaha arranger style (.sty/.prs)")
+    ap.add_argument("--main", default="main a", help="which of the style's Mains to read")
     args = ap.parse_args()
-    headers, texts = build()
+    headers, texts = build(args.style, args.main)
     files = {BASE / name: text for name, text in headers.items()}
     files.update({SONGS / (name + ".txt"): text for name, text in texts.items()})
     stale = [p for p, text in files.items() if not p.exists() or p.read_text() != text]

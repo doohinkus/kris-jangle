@@ -23,8 +23,10 @@ expect sc_playing 1
 expect arr_idx >0
 expect arr_note >0
 expect backing_on 0                      # the MIDI's chord notes play as piano, not as pad voices
-expect sat_pct <5                        # notes stack, but the soft clip barely touches them
+expect band_hits >0                      # the record's drummer is playing along
+expect sat_pm <10                        # notes and drums stack, but the soft clip bends <1% of them
 expect sat_peak >30                      # ...and the carol really is sounding (peak, x100)
+expect sat_peak <115                     # ...with the band on top, still short of the knee
 tap PLAY
 wait 60
 expect sc_playing 0

@@ -29,7 +29,7 @@
 #define SC_KNOB_MAX 10u                  /* Santa Clause knobs: 1 (clean) .. 10 */
 #define SET_MAGIC_V3 0x43435233u           /* "CCR3": 3-carol record (pre-O Christmas Tree) */
 #define SET_MAGIC_OLD 0x43435232u        /* "CCR2": pre-sound settings record */
-#define NVOICES 10           /* demo note + two backing voices, each with a ring-out: none steals another */
+#define NVOICES 18           /* the demo note and its backing, plus a carol's dozen notes and a drummer */
 #define NCAROLS 4
 #define NPHRASES 8
 #define PHRASE_LEN 4
@@ -266,7 +266,7 @@ static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS"
 /* TIM_PAD and TIM_BACKBELL back the demo; TIM_BASS, TIM_KICK and TIM_SHAKER
  * are the bed's own synth pieces. None are sounds the selector can pick. */
 enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, TIM_PAD, TIM_BACKBELL,
-       TIM_BASS, TIM_KICK, TIM_SHAKER, NTIM };
+       TIM_BASS, TIM_KICK, TIM_SHAKER, TIM_SNARE, NTIM };
 typedef struct {
     int32_t note;                        /* -1 = idle */
     float phase, mphase, level, age, vel;
@@ -738,6 +738,20 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                     hp = nz - vc->mphase;
                     vc->mphase = nz;
                     vs += hp * fm_exp2f(-vc->age * 30.0f) * 0.10f * vc->vel * ramp;
+                    break;
+                }
+                case TIM_SNARE: {              /* the band's backbeat: a noise body over a tight tone */
+                    float nz, bp;
+                    bed_noise = bed_noise * 1664525u + 1013904223u;
+                    nz = (float)(bed_noise >> 16) / 32768.0f - 1.0f;
+                    bp = vc->mphase + 0.35f * (nz - vc->mphase);   /* one-pole band-ish: keep it cheap */
+                    vc->mphase = bp;
+                    vs += bp * fm_exp2f(-vc->age * 26.0f) * 0.13f * vc->vel * ramp;
+                    vc->phase -= w;
+                    vc->phase += 185.0f / 44100.0f;
+                    if (vc->phase >= 1.0f) vc->phase -= 1.0f;
+                    vs += fm_sinf(vc->phase * 6.2831853f) * fm_exp2f(-vc->age * 22.0f)
+                          * 0.09f * vc->vel * ramp;
                     break;
                 }
                 default: {                     /* kazoo: triangle-ish, detuned, wobble, harmonic bite */
@@ -1417,9 +1431,54 @@ static void bed_update(uint32_t now)
 }
 
 /* --------------------------------------------------------- Santa Clause --- */
-/* Santa Clause is the game's own song, played the way LISTEN plays it: the
- * selected sound, its note lengths and the MIDI chords behind it. The four
- * carols are the record selection; no separate band or sample set is used. */
+/* Santa Clause is the game's own song, played as written: every MIDI note at
+ * its pitch, velocity and length, on the sampled piano. On top of it the
+ * record keeps a band's beat -- the groove of an arranger style, read by
+ * tools/yam_style.py into arrangement_data.h -- so the carol lands on a drum
+ * rather than floating. The four carols are the record selection; nothing
+ * here needs samples beyond the ones the game already carries. */
+static uint16_t band_pos;                /* sixteenth steps since the record began */
+static uint32_t band_next;               /* when the next step sounds (ms) */
+static uint32_t band_hits;               /* drums sounded, for the host's checks */
+
+static void band_reset(uint32_t now)
+{
+    band_pos = 0;
+    band_next = now;
+}
+
+static void band_hit(uint32_t note, uint8_t level, uint8_t timbre, float mix, uint32_t ms)
+{
+    int i = voice_on((int32_t)note, 30u + (uint32_t)level * 10u, timbre, 0);
+    if (i < 0) return;
+    voices[i].vmix = mix;
+    voices[i].rel_scale = 0.12f;                       /* a drum dies; it does not ring over the bar */
+    voices[i].off_at = ms + 120u;
+    band_hits++;
+}
+
+static void band_step(uint32_t now)
+{
+    uint32_t guard = 0, sixteenth;
+    uint8_t c = ui.carol, s;
+    sixteenth = arr_wait(1) / 2u;                      /* a sixteenth, at the record's tempo */
+    if (!sixteenth) sixteenth = 10u;
+    if (now > band_next + 8u * sixteenth) band_next = now;   /* a stall: come back on the grid's edge */
+    while (now >= band_next && guard++ < 8u) {
+        s = (uint8_t)(band_pos % BAND_STEPS);
+        if (BAND_KICK[c][s])
+            band_hit(36, BAND_KICK[c][s], TIM_KICK, 0.8f, now);
+        if (BAND_SNARE[c][s])
+            band_hit(38, BAND_SNARE[c][s], TIM_SNARE, 0.7f, now);
+        if (BAND_HAT[c][s])
+            band_hit(42, BAND_HAT[c][s], TIM_SHAKER, 0.5f, now);
+        band_pos++;
+        /* swung sixteenths: the first of each pair holds, the second is late */
+        s = (uint8_t)((band_pos - 1u) & 1u);
+        band_next += 2u * sixteenth * (s ? (100u - BAND_SWING[c]) : BAND_SWING[c]) / 100u;
+    }
+}
+
 static void sc_off(void)
 {
     uint32_t v;
@@ -1439,6 +1498,7 @@ static void sc_tick(uint32_t now)
     if (!ui.sc_on) return;
     for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
         if (voices[v].off_at && now >= voices[v].off_at) voice_release_slot(v);
+    band_step(now);                      /* the record's drummer keeps its own clock */
     if (now < ui.sc_next_at) return;
     c = ui.carol;
     n = arr_count(c);
@@ -1853,6 +1913,7 @@ static void input(void)
                     ui.carol = ui.sc_rec;
                     ui.sc_on = 1; ui.sc_step = 0; ui.sc_next_at = plat_ms() + 400u;
                     ui.arr_idx = 0; ui.arr_tick = 0;
+                    band_reset(plat_ms() + 400u);
                     app_say("PLAYING", CAROL_NAME[ui.carol]);
                 }
                 ui.redraw = 1;
@@ -1937,6 +1998,7 @@ static void input(void)
                 ui.sc_rec = (uint8_t)((ui.sc_rec + e + NCAROLS) % NCAROLS);
                 ui.carol = ui.sc_rec;
                 ui.arr_idx = 0; ui.arr_tick = 0;
+                band_reset(plat_ms());
                 app_say(CAROL_NAME[ui.sc_rec], "");
             } else if (k == EN_K1) sc_knob_turn(ui.sc_rec, 0u, e);
             else if (k == EN_K2) sc_knob_turn(ui.sc_rec, 1u, e);
@@ -3333,6 +3395,7 @@ void app_ui_init(void)
     ui.st_n = 0; ui.st_pos = 0;
     ui.sc_rec = ui.carol; ui.sc_prev_carol = ui.carol; ui.sc_on = 0; ui.sc_step = 0;
     ui.arr_idx = 0; ui.arr_tick = 0;
+    band_reset(plat_ms());
 #ifdef PLAT_HOST
     arr_trace_on = getenv("FM1B_ARR_TRACE") != NULL;
 #endif
@@ -3450,6 +3513,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         if (!k || part + 1u != parts) return 1;   /* the last part completes the song */
         ui.arr_ram_n = (uint16_t)(base + k); ui.arr_slot = slot; ui.arr_loaded = 1;
         ui.arr_idx = 0; ui.arr_tick = 0;
+        band_reset(plat_ms());
         ui.song_loaded = (uint8_t)(ui.song_loaded | (1u << slot));
         ui.redraw = 1; app_say("SONG LOADED", "");
         return 1;
@@ -3520,8 +3584,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arr_ram")) *got = (int)ui.arr_loaded;
     else if (!strcmp(what, "arr_idx")) *got = (int)ui.arr_idx;
     else if (!strcmp(what, "arr_note")) *got = (int)ui.arr_last;
+    else if (!strcmp(what, "band_hits")) *got = (int)band_hits;
     else if (!strcmp(what, "sat_peak")) *got = (int)(sc_sat_peak * 100.0f);
-    else if (!strcmp(what, "sat_pct")) *got = sc_sat_tot ? (int)(sc_sat_over * 100u / sc_sat_tot) : 0;
+    else if (!strcmp(what, "sat_pm")) *got = sc_sat_tot ? (int)(sc_sat_over * 1000u / sc_sat_tot) : 0;
     else if (!strcmp(what, "sc_step")) *got = (int)ui.sc_step;
     else if (!strcmp(what, "sc_k1")) *got = (int)sc_knob_get(ui.sc_rec, 0u);
     else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);
