@@ -42,10 +42,11 @@ MIDI arrangements: every note of the melody, all the accompanying notes and
 the bass, at their real ticks, lengths and velocities. The game's levels still
 use their 32-note lead lines, so scores and saved progress keep their meaning.
 PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 wear it like a
-record. Each knob has ten levels: 1 is clean and 10 is the strongest, and they
-clamp at the ends. K1 sweeps smoothly from a warm low-pass, through a resonant
-middle, to a thin high-pass; K2 adds slow tape wow with flutter; K3 adds hiss
-and crackle. While the song plays the same knobs wear the picture too: K1
+record. Each knob has levels 0 to 10: 0 is no effect at all and 10 is the
+strongest, and they clamp at the ends. K1 sweeps smoothly from a warm low-pass,
+through a resonant middle, to a thin high-pass; K2 adds slow tape wow with
+flutter, bending the pitch of the sampled notes themselves; K3 adds hiss and
+crackle. While the song plays the same knobs wear the picture too: K1
 softens or thins it, K2 bends the scanlines and K3 snows on it, as on an old
 television. SAVE keeps each carol's knobs. Tempo follows the global ALGO
 setting (1x/1.25x/1.5x), shown on the screen. Santa and Frosty move to the
@@ -53,13 +54,14 @@ beat.
 
 `tools/midi_to_song.py` reads the four `.MID` files in `art/` and generates
 `chord_data.h` (every note at each lead onset) and `arrangement_data.h` (the
-full 540/526/338/232-note arrangements). `songs/*.txt` are generated, readable
+full 474/526/338/232-note arrangements). `songs/*.txt` are generated, readable
 copies: a 32-note `NOTE:STEPS` lead line for gameplay, a bass line and an `arr`
 line of packed MIDI events. Run `python3 tools/midi_to_song.py` after changing
-a MIDI (`--check` verifies all the outputs). The Jingle Bells file in `art/`
-is **The Coventry Carol** (its file carries "Copyright © Glenn Jarrett"); its
-music plays in the Jingle Bells slot under the game's name; the notice is also
-carried in `fm1.toml`'s credits.
+a MIDI (`--check` verifies all the outputs). Jingle Bells is composed by
+`tools/gen_jingle_midi.py` from Pierpont's public-domain melody; the old
+`art/jingle-bells-keyboard.mid` was a mislabelled Coventry Carol with a
+third-party copyright, removed. `tools/fidelity.py` proves each carol plays
+the tune it is named after: melody by melody, from the audio.
 
 **To hear an edit, no firmware rebuild:** `python3 tools/audition.py
 songs/deck-the-halls.txt --knobs 7,7,7` plays the generated arrangement through
@@ -81,14 +83,11 @@ follows the pitch: at full level the sum reached 1.57 before the soft clip,
 whose knee it is at 0.68, and every onset was being bent — `tests/arrangement.txt`
 now expects the soft clip to bend under 1% of the samples it renders.
 
-On top of the piano the record keeps a drummer: one bar of kick, snare and hat
-per carol, swung sixteenths at the record's tempo, played by the synth kick and
-shaker the waiting-screen bed already had plus a snare made for it. The bar is
-written in `tools/midi_to_song.py`, or `--style FILE` takes it from a Yamaha
-arranger style: `tools/yam_style.py` reads the style's MIDI and its CASM channel
-map and quantises one Main onto the grid (`tests/sty_test.py` proves the reader
-against a style it writes). A style holds patterns, not audio, so no sound of
-Yamaha's comes with it.
+The carol plays the MIDI and nothing else: no drummer, no added beat. An
+earlier build looped a swung kick/snare/hat bar under each carol (grooves
+readable from Yamaha arranger styles by `tools/yam_style.py`); it stole piano
+voices and coloured the record, so it was taken out. `tools/yam_style.py` and
+`tests/sty_test.py` stay as the style reader, unused by the player.
 
 **Investigating the arrangement's sound (Step 1 of the MIDI-fidelity hunt):**
 `python3 tools/check_arrays.py` reports each carol's voice split, the busiest
@@ -143,7 +142,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tracks/silent-night.txt` | The background carol: an original, quiet arrangement of the public-domain tune — tune, bass, chords and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
 | `bed_data.h` | The generated track: note, chord and percussion arrays made from the text above |
 | `tools/gen_bed.py` | Compiles the text track into `bed_data.h`; `--check` says if the header is stale |
-| `tests/arrangement.txt` | A SysEx frame loads the first 39 events of a full MIDI arrangement into a carol slot in RAM, the record plays them, and the band keeps its beat |
+| `tests/arrangement.txt` | A SysEx frame loads the first 39 events of a full MIDI arrangement into a carol slot in RAM and the record plays them, nothing else |
 | `tests/sty_test.py` | The style reader, proven on a style it writes: 16 steps, tempo, the swing it recovers, the backbeat, the CASM remap of a bass channel |
 | `songs/*.txt` | Generated, readable copies: 32 lead notes with lengths in eighths, a bass line and an `arr` line of packed MIDI events |
 | `song_data.h` | The generated 32-note lead, durations and bass for the game's levels |
@@ -162,7 +161,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `art/gen_page_art.py` | The badge page's art: the card cut out of the reference drawing, the pixel headings, the paper ornaments, the sky's stars and the icons |
 | `art/reference-badge.jpeg` | The badge page's reference drawing: the mock the page was designed from. `art/gen_page_art.py` cuts the ice card out of it (the sky flooded away, the paper flattened, the mock's own text and characters erased, the green `SAVED` seal kept) |
 | `art/png2c.py` | The converter: the PNGs (and the hand-drawn ones) into `sprite_data.h` |
-| `art/*.mid` | The source arrangements; `jingle-bells-keyboard.mid` is The Coventry Carol (Copyright © Glenn Jarrett) and supplies the Jingle Bells slot's music |
+| `art/*.mid` | The source arrangements; `jingle-bells.mid` is composed by `tools/gen_jingle_midi.py` from the public-domain melody |
 | `art/frosty_melt1.png`, `art/frosty_melt2.png` | Frosty's two melting poses: the first miss and the second, traced pixel by pixel from the reference sheet in Aseprite (`art/frosty-melt1.aseprite`, `art/frosty-melt2.aseprite`), in the same palette as his standing pose |
 | `docs/MANUAL.md` | The manual |
 | `site/landing.md` | The site's front page |

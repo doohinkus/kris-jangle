@@ -89,7 +89,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("song", type=pathlib.Path, help="a songs/*.txt file")
     ap.add_argument("--slot", type=int, default=1, help="carol slot 0..3 (default: 1, Deck the Halls)")
-    ap.add_argument("--knobs", default="1,1,1", help="K1,K2,K3 levels 1..10, e.g. 7,7,7")
+    ap.add_argument("--knobs", default="0,0,0", help="K1,K2,K3 levels 0..10 (0 = no effect), e.g. 7,7,7")
     ap.add_argument("--ms", type=int, default=6000, help="milliseconds of audio to capture")
     ap.add_argument("--out", type=pathlib.Path, help="where to put the WAV (default: build/tests/audition/)")
     ap.add_argument("--peaks", action="store_true", help="print the strongest pitches per window")
@@ -100,8 +100,8 @@ def main():
     if not 0 <= a.slot < 4:
         sys.exit("--slot must be 0..3")
     knobs = [int(x) for x in a.knobs.split(",")]
-    if len(knobs) != 3 or any(not 1 <= k <= 10 for k in knobs):
-        sys.exit("--knobs needs three levels, each 1..10")
+    if len(knobs) != 3 or any(not 0 <= k <= 10 for k in knobs):
+        sys.exit("--knobs needs three levels, each 0..10")
     if "arr" not in f and (len(f.get("notes", [])) != 32 or len(f.get("bass", [])) != 8):
         sys.exit(f"{a.song}: need 32 notes and 8 bass, or an arr line")
     frames = sysex_frames(f, a.slot)
@@ -112,7 +112,7 @@ def main():
     for _ in range(abs(a.slot - 1)):
         script += [f"turn PRESET {turn}", "wait 20"]
     for i, level in enumerate(knobs):
-        for _ in range(level - 1):          # level 1 is clean: no turns
+        for _ in range(level):            # level 0 is the off default: no turns
             script += [f"turn K{i + 1} 1", "wait 20"]
     script += ["tap PLAY", f"wav {out.name}", f"wait {a.ms}", "wavstop"]
     with tempfile.TemporaryDirectory() as td:

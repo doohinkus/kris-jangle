@@ -47,10 +47,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent  # carol-courier/
 DST = ROOT / "art" / "carol_res.bin"
 TRIM = 400        # |sample| below this (of 32767) counts as silence
 
-CLIPS = [(1, "santa-intro.wav", 11025), (2, "grump-jeer.wav", 11025),
-         (3, "reward-jingle.wav", 22050), (4, "grump-lose.wav", 11025),
-         (5, "piano-c4.wav", 22050), (6, "flute-c5.wav", 11025),
-         (7, "sax-a3.wav", 11025)]  # id, source, output rate
+CLIPS = [(1, "santa-intro.wav", 8820), (2, "grump-jeer.wav", 8820),
+         (3, "reward-jingle.wav", 11025), (4, "grump-lose.wav", 8820),
+         (5, "piano-c4.wav", 44100), (6, "flute-c5.wav", 22050),
+         (7, "sax-a3.wav", 22050)]  # id, source, output rate
+# 8-bit linear costs about 60 KB against the speech clips (11025 -> 8820 Hz,
+# still intelligible) to pay for the piano at full 44.1 kHz: its 22050 version
+# had an 11 kHz ceiling, which is what made the carols' top octave sound
+# buried. The instrument clips ride that trade.
 
 
 def convert(src, out_rate):
@@ -106,8 +110,17 @@ def convert(src, out_rate):
             for i in range(0, len(mono), factor)]
     peak = max(abs(v) for v in down) or 1.0
     gain = 120.0 / peak
-    data = bytes(max(0, min(255, int(round(128 + v * gain)))) for v in down)
-    return bytes([128] * pad) + data + bytes([128] * pad)
+    # First-order noise shaping: the quantisation error is fed back against the
+    # next sample, pushing the 8-bit hiss up where the player's low-pass and the
+    # ear both care less. Unshaped 8-bit hiss reads as dust on every note.
+    out8 = []
+    err = 0.0
+    for v in down:
+        x = v * gain + err
+        q = max(-128, min(127, int(round(x))))
+        err = 0.9 * (x - q)
+        out8.append(max(0, min(255, 128 + q)))
+    return bytes([128] * pad) + bytes(out8) + bytes([128] * pad)
 
 
 blobs = []

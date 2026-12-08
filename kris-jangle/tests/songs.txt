@@ -1,7 +1,7 @@
 # Santa Clause song loading and worn-sound checks: tools/build.py kris-jangle --host, then
 #   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/songs.txt kris-jangle/build/host
 # A SysEx frame from the computer replaces a carol in RAM; the three knobs are
-# per-carol levels 1..10. No flash or store data is changed.
+# per-carol levels 0..10 (0 = no effect). No flash or store data is changed.
 
 wait 800
 expect song_loaded 0
@@ -13,13 +13,13 @@ expect state 9
 expect sc_rec 1
 turn K1 6
 wait 60
-expect sc_k1 7
+expect sc_k1 6
 turn K2 5
 wait 60
-expect sc_k2 6
+expect sc_k2 5
 turn K3 5
 wait 60
-expect sc_k3 6
+expect sc_k3 5
 wav songs.wav                            # listen: afplay kris-jangle/build/tests/songs/songs.wav
 tap PLAY
 wait 2400
