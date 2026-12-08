@@ -15,12 +15,22 @@
 #include "chord_data.h"
 #include "qr_data.h"
 #include "bed_data.h"
+#include "song_data.h"
+#include "arrangement_data.h"
 
-#define SET_MAGIC 0x43435235u            /* "CCR5": 4-carol settings/scores + the staff byte */
+#ifdef PLAT_HOST
+#include <stdio.h>                       /* the arrangement trace (FM1B_ARR_TRACE) */
+#include <stdlib.h>                      /* getenv */
+#endif
+
+#define SET_MAGIC 0x43435237u            /* "CCR7": 4-carol settings + 0..10 Santa Clause knobs */
+#define SET_MAGIC_V6 0x43435236u         /* "CCR6": the 1..10 knobs (upgraded below) */
+#define SET_MAGIC_V5 0x43435235u         /* "CCR5": before the knobs (upgraded below) */
 #define SET_MAGIC_V4 0x43435234u         /* "CCR4": pre-staff 4-carol record (upgraded below) */
+#define SC_KNOB_MAX 10u                  /* Santa Clause knobs: 0 (no effect) .. 10 */
 #define SET_MAGIC_V3 0x43435233u           /* "CCR3": 3-carol record (pre-O Christmas Tree) */
 #define SET_MAGIC_OLD 0x43435232u        /* "CCR2": pre-sound settings record */
-#define NVOICES 10           /* demo note + two backing voices, each with a ring-out: none steals another */
+#define NVOICES 16           /* a carol's dozen held notes, their release tails, and the demo's own */
 #define NCAROLS 4
 #define NPHRASES 8
 #define PHRASE_LEN 4
@@ -51,7 +61,21 @@ typedef struct {
     uint8_t env_a, env_d, env_r;         /* dead: envelope was removed; kept for record size */
     uint8_t grain;                       /* dead: grain was removed; kept for record size */
     uint8_t staff;                       /* the grown-ups' staff on the game screens: 0 = off, 1 = on */
+    uint8_t knob_hi[3];                  /* Santa Clause knobs: high byte of each 16-bit, 4-carol word */
 } settings_t;
+/* The pre-knob record (CCR5): same shape, without the three high bytes. */
+typedef struct {
+    uint32_t magic;
+    uint32_t best_score[NCAROLS];
+    uint16_t best_level[NCAROLS];
+    uint8_t last_w1, last_w2;
+    uint8_t sound_on, leds_on;
+    uint8_t rsv[2];
+    uint8_t snd;
+    uint8_t env_a, env_d, env_r;
+    uint8_t grain;
+    uint8_t staff;
+} settings_v5_t;
 /* The pre-staff record (CCR4, a byte shorter) loads through this and is upgraded. */
 typedef struct {
     uint32_t magic;
@@ -92,6 +116,62 @@ static uint8_t set_dirty;
 
 static uint8_t play_mode(void) { return set.rsv[0]; }
 
+/* Santa Clause's knobs are levels 0..10 (0 = no effect), stored as themselves
+ * in four-bit nibbles: one 16-bit word per knob, four carols to a word. The
+ * low byte reuses the dead envelope bytes so a CCR5 save converts in place. */
+static uint16_t sc_knob_word(uint8_t k)
+{
+    uint8_t lo = k == 0u ? set.env_a : k == 1u ? set.env_d : set.env_r;
+    return (uint16_t)((uint16_t)set.knob_hi[k] << 8 | lo);
+}
+static uint8_t sc_knob_nibble(uint8_t k, uint8_t rec)
+{
+    return (uint8_t)((sc_knob_word(k) >> ((rec & 3u) * 4u)) & 0xFu);
+}
+static uint8_t sc_knob_get(uint8_t rec, uint8_t k)
+{
+    uint8_t v = sc_knob_nibble(k, rec);
+    return v <= SC_KNOB_MAX ? v : SC_KNOB_MAX;
+}
+static void sc_knob_set(uint8_t rec, uint8_t k, uint8_t level)
+{
+    uint32_t shift = (uint32_t)(rec & 3u) * 4u;
+    uint8_t v = (uint8_t)(level > SC_KNOB_MAX ? SC_KNOB_MAX : level);
+    uint16_t w = (uint16_t)((sc_knob_word(k) & ~(0xFu << shift)) | ((uint16_t)v << shift));
+    if (k == 0u) set.env_a = (uint8_t)w;
+    else if (k == 1u) set.env_d = (uint8_t)w;
+    else set.env_r = (uint8_t)w;
+    set.knob_hi[k] = (uint8_t)(w >> 8);
+}
+static void sc_knob_turn(uint8_t rec, uint8_t k, int32_t delta)
+{
+    int32_t v = (int32_t)sc_knob_get(rec, k) + delta;
+    sc_knob_set(rec, k, (uint8_t)(v < 0 ? 0 : v > (int32_t)SC_KNOB_MAX ? (int32_t)SC_KNOB_MAX : v));
+    set_dirty = 1;
+}
+/* Every stored knob nibble must be a level at most 10; otherwise the record
+ * is from a shape we don't know and the ordinary upgrade/default path takes over. */
+static int sc_knobs_valid(void)
+{
+    uint8_t k, r;
+    for (k = 0; k < 3u; k++)
+        for (r = 0; r < NCAROLS; r++)
+            if (sc_knob_nibble(k, r) > SC_KNOB_MAX) return 0;
+    return 1;
+}
+/* CCR5 and older kept the knobs as two bits each; spread them over 0..10. */
+static void sc_knobs_upgrade_2bit(void)
+{
+    static const uint8_t MAP[4] = {0u, 3u, 7u, 10u};
+    uint8_t k, r, b;
+    for (k = 0; k < 3u; k++) {
+        b = k == 0u ? set.env_a : k == 1u ? set.env_d : set.env_r;
+        set.knob_hi[k] = 0u;
+        for (r = 0; r < NCAROLS; r++)
+            sc_knob_set(r, k, MAP[b >> (r * 2u) & 3u]);
+    }
+}
+
 /* The selectable sounds. 0..2 are synth (always there); 3..5 are the sampled
  * piano/flute/sax (resource clips 5/6/7). A fresh install defaults to PIANO;
  * an existing save keeps whatever the player picked. */
@@ -111,7 +191,7 @@ static const struct {
     {ICON_FLUTE_PX, ICON_FLUTE_PAL, ICON_FLUTE_W, ICON_FLUTE_H},
     {ICON_SAX_PX, ICON_SAX_PAL, ICON_SAX_W, ICON_SAX_H},
 };
-#define PIANO_BASE 60          /* piano-c4.wav plays MIDI C4 */
+#define PIANO_BASE 72          /* piano-c4.wav actually plays C5 (522 Hz), despite its name */
 #define FLUTE_BASE 72          /* flute-c5.wav plays MIDI C5 */
 #define SAX_BASE 58            /* sax-a3.wav plays MIDI A#3 */
 #define SND_CLIP_PIANO 5u
@@ -175,70 +255,13 @@ static void midi_note_off_usb(int32_t note)
 }
 
 /* ------------------------------------------------------------------- data --- */
-/* MIDI notes, all inside F3 (53) .. G5 (80). Each carol: 8 phrases of 4 notes,
- * a singable contour of the tune, simplified to the notes that carry it.
- * CAROL_DUR gives each note's length in eighth notes (2 = quarter,
- * 4 = half, 6 = dotted half, 8 = whole/final), transcribed from the real
- * tunes onto those pitches, so the demo has the tune's rhythm and phrasing
- * instead of a flat note per slot. Jingle Bells carries the real chorus
- * pitches (E E E, E G C D E, F F, E - ...), not a three-note contour;
- * the phrase breath supplies the beat-4 rest after each long landing. */
-static const uint8_t CAROL_DUR[NCAROLS][NSONG_NOTES] = {
-    { /* Jingle Bells: as transcribed (low octave): E E E | E E E |
-       * E G C D E | F F F F | F E E E | E D D E | D G ... */
-        2, 2, 4, 2,  2, 4, 2, 2,  2, 2, 6, 6,  2, 2, 2, 2,
-        2, 2, 2, 2,  2, 2, 2, 2,  4, 8, 4, 4,  4, 4, 4, 8,
-    },
-    { /* Deck the Halls: from deck-the-halls.mid (top voice, F major).
-       * Ticks: 256 tpq, 128/eighth. The tune repeats after 17 attacks;
-       * the level's 32 notes are the first 32 onsets, so phrases 0-3
-       * (17 notes) lead in and 4-7 are the varied repeat. */
-        3, 1, 2, 2,  2, 2, 2, 2,  1, 1, 1, 1,  3, 1, 2, 2,
-        4, 3, 1, 2,  2, 2, 2, 2,  2, 1, 1, 1,  1, 3, 1, 2,
-    },
-    { /* Ding Dong Merrily on High: from ding-dong-merrily-on-high.mid
-       * (G major, 4/4, 256 tpq, 128/eighth). Top voice per onset;
-       * bass dyads left out. First 32 onsets include the long
-       * dotted-half (768 ticks = 6) on idx 6 and 20. */
-        2, 2, 1, 1,  1, 1, 6, 2,  2, 2, 2, 2,  4, 4, 2, 2,
-        1, 1, 1, 1,  6, 2,  2, 2,  2, 2, 4, 4,  1, 1, 1, 1,
-    },
-    { /* O Christmas Tree: from o-christmas-tree.mid (F major piano).
-       * Melody is the >=55 voice; bass-only rests are skipped and their
-       * time merged in, ticks/128 rounded to the nearest eighth (>=1). */
-        1, 2, 1, 3,  1, 2, 1, 3,  1, 1, 1, 2,  2, 2, 3, 1,
-        1, 1, 3, 1,  2, 1, 3, 1,  1, 1, 1, 1,  1, 1, 2, 2,
-    },
-};
+/* The four carols are editable text in songs/, compiled into song_data.h;
+ * their chords stay in chord_data.h, made from the public-domain MIDIs. */
+#define CAROL_DUR SONG_DUR
+#define CAROLS SONG_NOTES
 #define EIGHTH_MS 180u      /* one eighth note in the demo (quarter = 360 ms) */
 #define PHRASE_GAP_MS 200u  /* breath after every 4-note phrase */
-static const uint8_t CAROLS[NCAROLS][NPHRASES][PHRASE_LEN] = {
-    { /* Jingle Bells (low octave): E E E | E E E | E G C D E | F F | F E E E
-       * E D D E | D G -- pads holds to 32 slots by repeating the held note
-       * (the transcription's 26 tokens, filler repeats don't change pitch) */
-        {64, 64, 64, 64}, {64, 64, 64, 67}, {60, 62, 64, 64}, {65, 65, 65, 65},
-        {65, 64, 64, 64}, {64, 62, 62, 64}, {62, 67, 67, 67}, {67, 67, 67, 67},
-    },
-    { /* Deck the Halls (F, from deck-the-halls.mid top voice):
-       * 72 70 69 67 | 65 67 69 65 | 67 69 70 67 | 69 67 65 64 | ...
-       * the MIDI's organ bass (53/F, 60/C pedal) is left out, so the
-       * demo is the single top line, keyed 64..72 */
-        {72, 70, 69, 67}, {65, 67, 69, 65}, {67, 69, 70, 67}, {69, 67, 65, 64},
-        {65, 72, 70, 69}, {67, 65, 67, 69}, {65, 67, 69, 70}, {67, 69, 67, 65},
-    },
-    { /* Ding Dong Merrily on High (G): 67 67 69 67 | 66 64 62 62 | ...
-       * top voice of ding-dong-merrily-on-high.mid, keyed 62..74 */
-        {67, 67, 69, 67}, {66, 64, 62, 62}, {64, 67, 67, 66}, {67, 67, 67, 67},
-        {69, 67, 66, 64}, {62, 62, 64, 67}, {67, 66, 67, 67}, {74, 69, 71, 72},
-    },
-    { /* O Christmas Tree (F): 60 65 65 65 | 67 69 69 69 | 69 67 69 70 ...
-       * >=55-voice of o-christmas-tree.mid; inner/bass (41..53) dropped,
-       * repeats that give the tune its waltz lift kept */
-        {60, 65, 65, 65}, {67, 69, 69, 69}, {69, 67, 69, 70}, {64, 67, 65, 72},
-        {72, 69, 74, 72}, {72, 70, 70, 70}, {70, 67, 72, 64}, {65, 70, 70, 69},
-    },
-};
-static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS", "MERRILY ON HIGH", "O CHRISTMAS TREE"};
+static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS", "CAROL OF BELLS", "O CHRISTMAS TREE"};  /* CAROL OF BELLS: FONT_XS is 6px/char; 132 + "CAROL OF THE BELLS" would run past the song box (see the SELECT list draw) */
 
 /* ------------------------------------------------------------------ voice --- */
 /* TIM_PAD and TIM_BACKBELL back the demo; TIM_BASS, TIM_KICK and TIM_SHAKER
@@ -248,16 +271,35 @@ enum { TIM_BELLS, TIM_CHOIR, TIM_KAZOO, TIM_PIANO, TIM_FLUTE, TIM_SAX, TIM_PAD, 
 typedef struct {
     int32_t note;                        /* -1 = idle */
     float phase, mphase, level, age, vel;
+    float vmix;                          /* this voice's share of the mix: many notes at once need headroom */
     float rel_age;                       /* age when a scheduled release began */
+    float rel_scale;                     /* 1 = the game's long tail, <1 = a piano's shorter one */
+    float atk_scale;                     /* 1 = the game's ~1 ms, >1 = a softer onset (the carol player) */
+    uint32_t off_at;                     /* ms to release a note held for its written length; 0 = none */
     uint8_t timbre, held, releasing;     /* releasing: ringing out, not held */
+    uint8_t arr_class;                   /* arrangement class: 0 lead, 1 chord, 2 bass; steal order */
     uint8_t bed;                         /* 0: none, 1: fading out, 2: a bed note */
     float bed_hold, bed_gain;            /* seconds it sounds, and its share of the bed's level */
     /* Sample playback (TIM_PIANO/FLUTE/SAX): the resource clip's bytes, with
-     * a Q16 position stepping by pitch. s_step 0 and s_data 0 = synth fallback. */
+     * a Q16 position stepping by pitch. s_step 0 and s_data 0 = synth fallback.
+     * s_k is the anti-alias one-pole's mix: read back a clip faster than its
+     * rate folds its top octaves across the band, and that is what sounds
+     * harsh, so the more the clip is stretched up the lower it is filtered. */
     const uint8_t *s_data;
     uint32_t s_idx, s_frac, s_step, s_len;
+    uint8_t s_w16;                       /* 1: the clip is signed 16-bit LE */
+    float s_lp, s_k;
 } voice_t;
 static voice_t voices[NVOICES];
+#ifdef PLAT_HOST
+/* The Step-1 bug-hunt trace: one ARRTRACE line per scheduled note when
+ * FM1B_ARR_TRACE is set. voice_on records the slot it used and the note it
+ * displaced, so the harness can count steals without guessing from the WAV. */
+static int32_t arr_trace_stolen = -1;
+static uint8_t arr_trace_stolen_class;
+static int arr_trace_slot = -1;
+static uint8_t arr_trace_on;
+#endif
 static volatile uint8_t voice_timbre = TIM_BELLS;
 
 static uint8_t snd_timbre(uint8_t id)
@@ -283,32 +325,51 @@ static uint32_t bed_noise;               /* the shaker's deterministic noise sou
 static uint32_t bed_cycle_at;            /* when the current tune-and-rest cycle began */
 static volatile float bed_env_target;    /* set by the frame loop */
 static float bed_env;                    /* eased per audio sample in app_render */
+static volatile uint8_t sc_active, sc_rec_now, sc_filter, sc_wobble, sc_dust;
+static float sc_lp, sc_bp, sc_wow_ph, sc_flutter_ph, sc_crackle;  /* the audio thread's wear state */
 static void bed_off(void);
 
 static float note_inc(int32_t note) { return 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f; }
 
 /* Instrument sample lookup (per voice): same CSND payload as the clips below,
- * but without touching the one-shot clip player. clip id -> data/len/rate. */
-static int samp_locate(uint16_t want, const uint8_t **out_data, uint32_t *out_len, uint32_t *out_rate)
+ * but without touching the one-shot clip player. clip id -> data/len/rate.
+ * Payload v1 entries are 12 bytes (id, rate, offset, samples) with unsigned
+ * 8-bit data; v2 entries are 16 (id, rate, width, reserved, offset, samples)
+ * and may be 8- or signed 16-bit little-endian. out_w16 says which. */
+static int samp_locate(uint16_t want, const uint8_t **out_data, uint32_t *out_len,
+                       uint32_t *out_rate, uint8_t *out_w16)
 {
-    uint32_t len = 0, count, i;
+    uint32_t len = 0, count, i, ver, esz;
     const uint8_t *res = plat_res(&len);
-    *out_data = 0; *out_len = 0; *out_rate = 0;
+    *out_data = 0; *out_len = 0; *out_rate = 0; *out_w16 = 0;
     if (!res || len < 28u)
         return 0;
-    if (*(const uint32_t *)res != 0x444E5343u || *(const uint32_t *)(res + 4) != 1u)
+    if (*(const uint32_t *)res != 0x444E5343u)
         return 0;
+    ver = *(const uint32_t *)(res + 4);
+    if (ver != 1u && ver != 2u)
+        return 0;
+    esz = ver == 2u ? 16u : 12u;
     count = *(const uint32_t *)(res + 8);
-    for (i = 0; i < count && 16u + i * 12u + 12u <= len; i++) {
-        const uint8_t *e = res + 16u + i * 12u;
+    for (i = 0; i < count && 16u + i * esz + esz <= len; i++) {
+        const uint8_t *e = res + 16u + i * esz;
         uint16_t id = (uint16_t)(e[0] | (e[1] << 8));
         uint16_t rate = (uint16_t)(e[2] | (e[3] << 8));
-        uint32_t off = *(const uint32_t *)(e + 4);
-        uint32_t n = *(const uint32_t *)(e + 8);
-        if (id == want && rate && off + n <= len) {
+        uint32_t off, n;
+        uint8_t w16 = 0;
+        if (ver == 2u) {
+            w16 = (uint8_t)((e[4] | (e[5] << 8)) == 16u);
+            off = (uint32_t)e[8] | ((uint32_t)e[9] << 8) | ((uint32_t)e[10] << 16) | ((uint32_t)e[11] << 24);
+            n = (uint32_t)e[12] | ((uint32_t)e[13] << 8) | ((uint32_t)e[14] << 16) | ((uint32_t)e[15] << 24);
+        } else {
+            off = (uint32_t)e[4] | ((uint32_t)e[5] << 8) | ((uint32_t)e[6] << 16) | ((uint32_t)e[7] << 24);
+            n = (uint32_t)e[8] | ((uint32_t)e[9] << 8) | ((uint32_t)e[10] << 16) | ((uint32_t)e[11] << 24);
+        }
+        if (id == want && rate && off + n * (w16 ? 2u : 1u) <= len) {
             *out_data = res + off;
             *out_len = n;
             *out_rate = rate;
+            *out_w16 = w16;
             return 1;
         }
     }
@@ -323,8 +384,8 @@ static uint32_t ratio_q16(int32_t d)
     };
     /* The table above is 2^((d+8)/12) * 65536 for d = -20..0; compute the rest from it. */
     (void)R;
-    if (d < -20) d = -20;
-    if (d > 20) d = 20;
+    if (d < -36) d = -36;   /* the piano's clip is C5: the carols go down to MIDI 41 */
+    if (d > 36) d = 36;
     {
         float r = 1.0f;
         int32_t k;
@@ -334,44 +395,78 @@ static uint32_t ratio_q16(int32_t d)
     }
 }
 
-/* Returns the voice used, so the background carol can tag its own notes. */
+/* Returns the voice used, so the background carol can tag its own notes.
+ * Steal order for a full pool: a bass note first, then a chord note, and the
+ * lead last -- a carol's melody is the one thing that must not go missing. */
 static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
 {
     uint32_t i, best = 0;
+    uint8_t best_cls = 255u;
+    int best_rel = -1;
     float oldest = -1.0f;
     for (i = 0; i < NVOICES; i++) {
-        if (voices[i].note < 0) { best = i; break; }
-        if (voices[i].age > oldest) { oldest = voices[i].age; best = i; }
+        uint8_t cls = voices[i].arr_class;
+        int rel = voices[i].releasing;
+        if (voices[i].note < 0) { best = i; best_cls = cls; best_rel = rel; oldest = 0.0f; break; }
+        /* class first (2 = bass dies for the band, 0 = lead held), then a
+         * voice already releasing, then the oldest */
+        if (best_rel < 0 || cls > best_cls || (cls == best_cls && rel > best_rel)
+            || (cls == best_cls && rel == best_rel && voices[i].age > oldest)) {
+            best = i; best_cls = cls; best_rel = rel; oldest = voices[i].age;
+        }
     }
+#ifdef PLAT_HOST
+    arr_trace_slot = (int)best;
+    arr_trace_stolen = voices[best].note;   /* >= 0: this voice was stolen */
+    arr_trace_stolen_class = voices[best].arr_class;
+#endif
     voices[best].note = note;
     voices[best].phase = 0.0f;
     voices[best].mphase = 0.0f;
     voices[best].level = 0.0f;
     voices[best].age = 0.0f;
     voices[best].vel = 0.55f + 0.45f * ((float)vel / 127.0f);   /* compress: light playing still speaks (demo uses 100) */
+    voices[best].vmix = 1.0f;
     voices[best].timbre = timbre;
     voices[best].held = held;
     voices[best].releasing = 0;
+    voices[best].rel_scale = 1.0f;
+    voices[best].atk_scale = 1.0f;
+    voices[best].off_at = 0;
     voices[best].bed = 0;
     voices[best].bed_hold = 0.0f;
     voices[best].bed_gain = 1.0f;
+    voices[best].arr_class = 1;          /* neutral until the record tags its own notes */
     /* Sample setup for the sampled timbres; missing clip = synth fallback. */
     voices[best].s_data = 0;
     voices[best].s_idx = 0;
     voices[best].s_frac = 0;
     voices[best].s_step = 0;
     voices[best].s_len = 0;
+    voices[best].s_w16 = 0;
+    voices[best].s_lp = 0.0f;
+    voices[best].s_k = 0.0f;
     if (timbre == TIM_PIANO || timbre == TIM_FLUTE || timbre == TIM_SAX) {
         const uint8_t *data;
         uint32_t slen, rate;
+        uint8_t w16;
         uint16_t clip = timbre == TIM_PIANO ? SND_CLIP_PIANO : timbre == TIM_FLUTE ? SND_CLIP_FLUTE : SND_CLIP_SAX;
         int32_t base = timbre == TIM_PIANO ? PIANO_BASE : timbre == TIM_FLUTE ? FLUTE_BASE : SAX_BASE;
-        if (samp_locate(clip, &data, &slen, &rate)) {
+        if (samp_locate(clip, &data, &slen, &rate, &w16)) {
+            float r, cut;
             voices[best].s_data = data;
             voices[best].s_len = slen;
+            voices[best].s_w16 = w16;
             voices[best].s_step = (uint32_t)((float)rate * ((float)ratio_q16(note - base) / 65536.0f) * 65536.0f / 44100.0f + 0.5f);
             if (voices[best].s_step == 0)
                 voices[best].s_step = 1;
+            /* s_step / 65536 is the clip's rate times the pitch ratio over the
+             * 44.1 kHz output, so undoing the rate leaves the pitch ratio. */
+            r = (float)voices[best].s_step / 65536.0f * 44100.0f / (float)rate;
+            cut = r > 1.0f ? 12500.0f / r : 12500.0f;   /* gentle: the clips' own band ends at 11 kHz */
+            if (cut < 1800.0f) cut = 1800.0f;
+            if (cut > 17000.0f) cut = 17000.0f;
+            voices[best].s_k = 1.0f - fm_exp2f(-9.064f * cut / 44100.0f);
         }
     }
     return (int)best;
@@ -394,6 +489,17 @@ static void voice_release(int32_t note)
         }
     }
 }
+/* Release one voice by slot, not by pitch: a repeated melody note would
+ * otherwise cut the new note when the old one's timer runs out. */
+static void voice_release_slot(uint32_t i)
+{
+    voice_t *vc = &voices[i];
+    if (vc->note < 0) return;
+    vc->releasing = 1;
+    vc->held = 0;
+    vc->rel_age = vc->age;
+    vc->off_at = 0;
+}
 /* A backing note starts in its release tail so it frees itself after the
  * usual ~1.2 s, instead of holding a voice for the rest of the game. Its
  * pitch is never the demo note's, so this can't cut the melody. */
@@ -405,10 +511,10 @@ static void voice_one_shot(int32_t note, uint32_t vel, uint8_t timbre)
 
 /* --------------------------------------------------- recorded sounds --- */
 /* One-shot sample playback from the resource region (art/make_res.py:
- * unsigned 8-bit mono, with a small header: magic "CSND", version, count
- * and per-clip id/rate/offset/length). The player streams in place from
- * flash; plat_res reports 0 when the region is missing or not this
- * build's, and then there is simply no clip. */
+ * unsigned 8-bit (or 16-bit, width per clip) mono, with a small header:
+ * magic "CSND", version, count and per-clip id/rate/width/offset/length).
+ * The player streams in place from flash; plat_res reports 0 when the
+ * region is missing or not this build's, and then there is simply no clip. */
 #define SND_MAGIC 0x444E5343u          /* "CSND" */
 #define SND_CLIP_INTRO 1u
 #define SND_CLIP_GRUMP 2u
@@ -433,21 +539,35 @@ static uint16_t rd16(const uint8_t *p)
 /* Find clip id in the resource region; 1 if found (and armed to play). */
 static int snd_locate(uint16_t want)
 {
-    uint32_t len = 0, count, i;
+    uint32_t len = 0, count, i, ver, esz;
     const uint8_t *res = plat_res(&len);
     snd_data = 0;
     snd_len = 0;
     if (!res || len < 28u)
         return 0;
-    if (rd32(res) != SND_MAGIC || rd32(res + 4) != 1u)
+    if (rd32(res) != SND_MAGIC)
         return 0;
+    ver = rd32(res + 4);
+    if (ver != 1u && ver != 2u)
+        return 0;
+    esz = ver == 2u ? 16u : 12u;
     count = rd32(res + 8);
-    for (i = 0; i < count && 16u + i * 12u + 12u <= len; i++) {
-        const uint8_t *e = res + 16u + i * 12u;
+    for (i = 0; i < count && 16u + i * esz + esz <= len; i++) {
+        const uint8_t *e = res + 16u + i * esz;
         uint16_t id = rd16(e);
         uint16_t rate = rd16(e + 2);
-        uint32_t off = rd32(e + 4);
-        uint32_t nsamp = rd32(e + 8);
+        /* the speech and jingle clips are always 8-bit (a v2 width field
+         * that says otherwise means this player was not built for it) */
+        uint32_t off, nsamp;
+        if (ver == 2u) {
+            if (rd16(e + 4) != 8u)
+                continue;
+            off = rd32(e + 8);
+            nsamp = rd32(e + 12);
+        } else {
+            off = rd32(e + 4);
+            nsamp = rd32(e + 8);
+        }
         if (id == want && rate && off + nsamp <= len) {
             snd_data = res + off;
             snd_len = nsamp;
@@ -519,6 +639,11 @@ static float snd_next(void)   /* next sample at the output rate, or 0 when done 
     return (a + (b - a) * f) / 128.0f * 0.75f;
 }
 
+#ifdef PLAT_HOST
+static float sc_sat_peak;                  /* the loudest pre-soft-clip sum while Santa plays */
+static uint32_t sc_sat_over, sc_sat_tot;   /* samples the soft clip bent, and all it saw */
+#endif
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, v;
@@ -526,8 +651,20 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     float atk = 0.001f * fm_exp2f(25.0f / 12.0f);              /* fixed ATTACK (the old default 25 => ~1 ms) */
     float rlim = 0.05f + 50.0f * 0.0145f;                      /* fixed RELEASE (the old default 50 => 0.775 s) */
     for (i = 0; i < n; i++) {
-        float s = 0.0f;
+        float s = 0.0f, sc_pm;
         bed_env += (bed_env_target - bed_env) * 0.001f;   /* ~23 ms: a smooth fade, not 60 Hz steps */
+        {
+            /* K2, one factor for all voices: it bends the synthesised notes and,
+             * crucially, the rate the instrument clips are read at -- the carol
+             * is all sampled piano, so a wobble that only moved the synth's
+             * phase changed nothing you could hear. */
+            float d = sc_active && sc_wobble ? 0.028f * (float)sc_wobble / 10.0f : 0.0f;
+            sc_pm = d > 0.0f ? 1.0f + d * (0.8f * fm_sinf(sc_wow_ph) + 0.2f * fm_sinf(sc_flutter_ph)) : 1.0f;
+        }
+        if (sc_active) {                                 /* a slow wow and a little flutter */
+            sc_wow_ph += 0.00010f;                        /* ~0.7 Hz */
+            sc_flutter_ph += 0.00071f;                    /* ~5 Hz */
+        }
         for (v = 0; v < NVOICES; v++) {
             voice_t *vc = &voices[v];
             float env, w, vs = 0.0f, rel = 1.0f, ramp;
@@ -537,11 +674,15 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
             vc->age += 1.0f / 44100.0f;
             if (vc->releasing) {           /* ring-out: RELEASE sets the audible tail */
+                float lim = rlim * vc->rel_scale;
                 float ra = vc->age - vc->rel_age;
-                if (ra > rlim * 1.5f) { vc->note = -1; vc->releasing = 0; continue; }
-                rel = fm_exp2f(-ra * 3.0f / rlim);
+                if (ra > lim * 1.5f) { vc->note = -1; vc->releasing = 0; continue; }
+                rel = fm_exp2f(-ra * 3.0f / lim);
             }
-            ramp = vc->age < atk ? vc->age / atk : 1.0f;
+            {
+                float a_lim = atk * vc->atk_scale;
+                ramp = vc->age < a_lim ? vc->age / a_lim : 1.0f;
+            }
             if (ramp < 0.0f) ramp = 0.0f;
             /* Fixed envelope (the old defaults 25/50): attack, decay and
              * release are constant, with no user page. */
@@ -552,6 +693,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 float d_age = vc->age * dfact;
                 (void)a_age;
                 w = note_inc(vc->note);
+                w *= sc_pm;
                 vc->phase += w;
                 if (vc->phase >= 1.0f) vc->phase -= 1.0f;
                 vc->mphase += w * 3.5f;
@@ -579,7 +721,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 case TIM_SAX: {
                     /* The sampled piano/flute/sax (clips 5/6/7, C4/C5/A#3 bases):
                      * pitch-shifted readout with the fixed envelope. Missing
-                     * clip = the bells fallback below. */
+                     * clip = the bells fallback below. 8-bit clips carry the
+                     * shaped hiss the low-pass mostly buries; the piano is
+                     * stored 16-bit because its decay tail is exactly where
+                     * that floor was audible as mild static on the note. */
                     if (!vc->s_data) {
                         float idx = 1.2f * fm_exp2f(-d_age * 4.0f);
                         env = vc->held ? (0.25f + 0.75f * fm_exp2f(-d_age * 4.0f)) : fm_exp2f(-d_age * 2.2f);
@@ -588,18 +733,34 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                     }
                     {
                         float dec = fm_exp2f(-vc->age * (0.5f + dfact * 0.5f));
-                        uint32_t step = vc->s_step;
+                        uint32_t step = sc_pm == 1.0f ? vc->s_step
+                                                  : (uint32_t)((float)vc->s_step * sc_pm);
                         float samp = 0.0f;
+                        if (step == 0) step = 1;
                         if (vc->s_idx < vc->s_len) {
-                            float u8a = (float)vc->s_data[vc->s_idx] - 128.0f;
-                            float u8b = (vc->s_idx + 1 < vc->s_len) ? (float)vc->s_data[vc->s_idx + 1] - 128.0f : u8a;
                             float f = (float)vc->s_frac / 65536.0f;
                             uint32_t tot = vc->s_frac + step;
+                            uint32_t ia = vc->s_idx, ib = vc->s_idx + 1u;
+                            float a, b;
                             vc->s_idx += tot >> 16;
                             vc->s_frac = tot & 0xFFFFu;
-                            samp = ((u8a + (u8b - u8a) * f) / 128.0f) * 0.65f;
+                            if (ib >= vc->s_len) ib = ia;
+                            if (vc->s_w16) {
+                                a = (float)(int32_t)(int16_t)(vc->s_data[2u*ia] | (vc->s_data[2u*ia+1u] << 8)) / 32768.0f;
+                                b = (float)(int32_t)(int16_t)(vc->s_data[2u*ib] | (vc->s_data[2u*ib+1u] << 8)) / 32768.0f;
+                            } else {
+                                a = ((float)vc->s_data[ia] - 128.0f) / 128.0f;
+                                b = ((float)vc->s_data[ib] - 128.0f) / 128.0f;
+                            }
+                            samp = (a + (b - a) * f) * 0.65f;
+                            /* one-pole, then use the filtered value: the clip's
+                             * top octaves are the harsh part of a fast read */
+                            vc->s_lp += vc->s_k * (samp - vc->s_lp);
+                            samp = vc->s_lp;
                         } else {
                             vc->s_idx = vc->s_len;   /* clip over: the envelope tail is all that is left */
+                            vc->s_lp *= 0.85f;       /* the filter's last charge rings out, not a hard stop */
+                            samp = vc->s_lp;
                         }
                         vs += samp * ramp * dec * vc->vel;
                     }
@@ -660,9 +821,45 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 vs *= env;
             }
             if (vc->bed) vs *= BED_LEVEL * vc->bed_gain * bed_env;   /* behind the game, breathing */
-            s += vs * rel;
+            s += vs * rel * vc->vmix;
         }
+        if (sc_active && sc_filter > 0u) {
+            /* K1: one smooth sweep, warm low-pass through a resonant middle to
+             * a thin, present high-pass. 0 is a bypass, 10 goes far. */
+            float t = (float)sc_filter / 10.0f, f, d, low, high;
+            if (t <= 0.5f) {
+                float u = t * 2.0f;
+                f = 0.44f - 0.40f * u; d = 1.20f - 1.02f * u;   /* deep at 10: a blanket, not a hint */
+            } else {
+                float u = (t - 0.5f) * 2.0f;
+                f = 0.04f + 0.34f * u; d = 0.18f + 0.42f * u;   /* thin telephone treble with ring */
+            }
+            low = sc_lp + f * sc_bp;
+            high = s - low - d * sc_bp;
+            sc_bp += f * high;
+            sc_lp = low;
+            s = t <= 0.5f ? low : high;
+        } else { sc_lp = 0.0f; sc_bp = 0.0f; }
+        if (sc_active && sc_dust > 0u) {     /* K3: hiss and crackle; 0 is dead silence, 10 is a storm */
+            float t = (float)sc_dust / 10.0f;
+            bed_noise = bed_noise * 1664525u + 1013904223u;
+            s += ((float)(bed_noise >> 16) / 32768.0f - 1.0f) * 0.08f * t;
+            if ((bed_noise & 0xFFFFu) < (uint32_t)(60.0f * t))
+                sc_crackle = 1.2f * t;       /* past the soft clip's knee: a real pop, not a tick */
+            s += sc_crackle;
+            sc_crackle *= 0.990f;
+        } else sc_crackle = 0.0f;
         s += snd_next();                   /* recorded sounds (Santa/SFX), through the same gain */
+#ifdef PLAT_HOST
+        {
+            float m = fm_fabsf(s);
+            if (sc_active) {
+                sc_sat_tot++;
+                if (m > sc_sat_peak) sc_sat_peak = m;
+                if (m > 0.68f) sc_sat_over++;   /* tanh(1.5): audibly bent */
+            }
+        }
+#endif
         s = fm_tanhf(s * 2.2f) * 0.62f;    /* soft-clip: louder without harsh clipping when voices stack */
         gain_now += (gain - gain_now) * 0.004f;   /* ~6 ms: MASTER answers at once, no click */
         s *= gain_now;
@@ -691,21 +888,31 @@ static void settings_defaults(void)
     set.sound_on = 1; set.leds_on = 1;
     set.rsv[0] = MODE_MEDIUM; set.rsv[1] = MIDI_OUT;
     set.snd = SND_PIANO;
-    set.env_a = 25u; set.env_d = 50u; set.env_r = 50u;
-    set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default */
+    set.env_a = 0u; set.env_d = 0u; set.env_r = 0u;   /* low bytes of the 0..10 knobs: all off */
+    set.knob_hi[0] = 0u; set.knob_hi[1] = 0u; set.knob_hi[2] = 0u;
+    set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default;
+                                          * Santa Clause's records ride the same tempo */
     set.staff = 1u;                      /* the staff comes on with the game */
 }
 static int load_settings_v3_upgrade(void);  /* defined below: CCR3 -> CCR4 */
 static int load_settings_v4_upgrade(void);  /* defined below: CCR4 -> CCR5 */
+static int load_settings_v5_upgrade(void);  /* defined below: CCR5 -> CCR6 */
+static int load_settings_v6_upgrade(void);  /* defined below: CCR6 -> CCR7 (0..10 knobs) */
 static int load_settings(void)
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) == (int)sizeof set && set.magic == SET_MAGIC
         && set.sound_on <= 1u && set.leds_on <= 1u && set.last_w1 < NWORDS && set.last_w2 < NWORDS
         && set.rsv[0] < NMODES && set.rsv[1] < NMIDI && set.snd < NSOUND && set.staff <= 1u
-        && set.env_a <= 100u && set.env_d <= 100u && set.env_r <= 100u && set.grain <= 100u)
+        && set.grain <= 100u && sc_knobs_valid())
         return 1;
-    if (load_settings_v4_upgrade())
+    if (load_settings_v6_upgrade())
         return 2;
+    if (load_settings_v5_upgrade())
+        return 2;
+    if (load_settings_v4_upgrade()) {
+        sc_knobs_upgrade_2bit();
+        return 2;
+    }
     {
         settings_legacy_t old;
         if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) == (int)sizeof old && old.magic == SET_MAGIC_OLD
@@ -723,10 +930,59 @@ static int load_settings(void)
             return 2;   /* upgraded: caller marks dirty so the new shape is saved soon */
         }
     }
-    if (load_settings_v3_upgrade())
+    if (load_settings_v3_upgrade()) {
+        sc_knobs_upgrade_2bit();
         return 2;
+    }
     settings_defaults();
     return 0;
+}
+static int load_settings_v6_upgrade(void)
+{
+    /* CCR6: same record, same bytes; only the knob meaning changed. The old
+     * nibble v meant level v+1 with effect v/9; spread it over 0..10 as
+     * round(10v/9), so a worn carol stays about equally worn and the old
+     * cleanest setting (v=0) becomes the new off. */
+    uint8_t k, r;
+    settings_t old;
+    if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) != (int)sizeof old || old.magic != SET_MAGIC_V6
+        || old.sound_on > 1u || old.leds_on > 1u || old.last_w1 >= NWORDS || old.last_w2 >= NWORDS
+        || old.rsv[0] >= NMODES || old.rsv[1] >= NMIDI || old.snd >= NSOUND || old.staff > 1u
+        || old.grain > 100u)
+        return 0;
+    set = old;
+    set.magic = SET_MAGIC;
+    for (k = 0; k < 3u; k++)
+        for (r = 0; r < NCAROLS; r++) {
+            uint8_t v = sc_knob_nibble(k, r);
+            if (v > 9u) v = 9u;
+            sc_knob_set(r, k, (uint8_t)((20u * v + 9u) / 18u));   /* round(10v/9) */
+        }
+    return 1;
+}
+static int load_settings_v5_upgrade(void)
+{
+    /* CCR5: every byte but the knobs keeps its meaning; the old two-bit
+     * levels become 1, 4, 7 or 10 and need the three new high bytes. */
+    settings_v5_t old;
+    if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) != (int)sizeof old || old.magic != SET_MAGIC_V5
+        || old.sound_on > 1u || old.leds_on > 1u || old.last_w1 >= NWORDS || old.last_w2 >= NWORDS
+        || old.rsv[0] >= NMODES || old.rsv[1] >= NMIDI || old.snd >= NSOUND || old.staff > 1u
+        || old.grain > 100u)
+        return 0;
+    set.magic = SET_MAGIC;
+    set.best_score[0] = old.best_score[0]; set.best_score[1] = old.best_score[1];
+    set.best_score[2] = old.best_score[2]; set.best_score[3] = old.best_score[3];
+    set.best_level[0] = old.best_level[0]; set.best_level[1] = old.best_level[1];
+    set.best_level[2] = old.best_level[2]; set.best_level[3] = old.best_level[3];
+    set.last_w1 = old.last_w1; set.last_w2 = old.last_w2;
+    set.sound_on = old.sound_on; set.leds_on = old.leds_on;
+    set.rsv[0] = old.rsv[0]; set.rsv[1] = old.rsv[1];
+    set.snd = old.snd;
+    set.grain = old.grain; set.staff = old.staff;
+    set.env_a = old.env_a; set.env_d = old.env_d; set.env_r = old.env_r;
+    sc_knobs_upgrade_2bit();                 /* reads the old bytes before it rewrites them */
+    return 2;
 }
 static int load_settings_v4_upgrade(void)
 {
@@ -819,7 +1075,8 @@ void app_backup_restored(void)
 }
 
 /* --------------------------------------------------------------------- UI --- */
-enum { ST_TITLE, ST_LISTEN, ST_PLAY, ST_GRUMP, ST_RESULT, ST_SONGDONE, ST_SOUND, ST_SCAN, ST_SATAN, NST };
+enum { ST_TITLE, ST_LISTEN, ST_PLAY, ST_GRUMP, ST_RESULT, ST_SONGDONE, ST_SOUND, ST_SCAN, ST_SATAN,
+       ST_SANTA, NST };
 #define STAFF_N 12                       /* staff entries at most; the oldest drops off */
 typedef struct {
     int8_t step;                         /* the diatonic step above C4 */
@@ -866,6 +1123,15 @@ static struct {
     uint8_t qr_from;                        /* the screen the scan screen came from (PLAY goes back) */
     uint32_t songdone_at;                   /* when the song was finished: the celebration, then the badge */
     uint8_t redraw;
+    uint8_t sc_rec, sc_prev_carol, sc_on;             /* Santa Clause: song, game's song, playing */
+    uint32_t sc_step, sc_next_at;                     /* the song's note clock */
+    uint8_t song_loaded, song_notes[SONG_N][SONG_LEN], song_dur[SONG_N][SONG_LEN];
+    uint8_t song_bass[SONG_N][SONG_BASS_N][2];        /* RAM-only song overrides from SysEx */
+    uint8_t arr_loaded, arr_slot;                     /* one RAM-only full arrangement at a time */
+    uint16_t arr_ram_n;
+    uint8_t arr_ram_dt[ARR_MAX], arr_ram_p[ARR_MAX], arr_ram_l[ARR_MAX], arr_ram_v[ARR_MAX], arr_ram_w[ARR_MAX];
+    uint16_t arr_idx;                                 /* next event in the record's arrangement */
+    uint8_t arr_tick, arr_last;                     /* position in sixteenths, last lead pitch (tests) */
     uint32_t frame;
     char msg[24];                      /* last announcement, drawn as an overlay */
     uint32_t msg_until;
@@ -951,20 +1217,35 @@ void app_say(const char *a, const char *b)
 
 /* The song is the carol's phrases concatenated; a level asks for a prefix
  * of it. The phrases are only how the data is stored. */
-static uint8_t song_note(uint8_t idx) { return CAROLS[ui.carol][idx / PHRASE_LEN][idx % PHRASE_LEN]; }
+static uint8_t song_note_at(uint8_t carol, uint8_t idx)
+{
+    return ui.song_loaded & (1u << carol)
+           ? ui.song_notes[carol][idx] : CAROLS[carol][idx / PHRASE_LEN][idx % PHRASE_LEN];
+}
+static uint8_t song_dur_at(uint8_t carol, uint8_t idx)
+{
+    return ui.song_loaded & (1u << carol) ? ui.song_dur[carol][idx] : CAROL_DUR[carol][idx];
+}
+static uint8_t song_note(uint8_t idx) { return song_note_at(ui.carol, idx); }
 static uint8_t level_len(void)
 {
     uint32_t len = (uint32_t)ui.level * NOTES_PER_LEVEL;
     return (uint8_t)(len > NSONG_NOTES ? NSONG_NOTES : len);
 }
+/* The ALGO tempo the EDIT page sets, applied to demo eighths and to the
+ * LEVEL CLEAR flourish alike: 1x is the written speed. */
+static uint32_t demo_ms(uint32_t ms)
+{
+    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
+    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
+    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
+    return ms;
+}
 /* How long demo note idx sounds before the next one: its CAROL_DUR eighths,
  * plus a breath after each 4-note phrase. */
 static uint32_t song_dur_ms(uint8_t idx)
 {
-    uint32_t ms = (uint32_t)CAROL_DUR[ui.carol][idx] * EIGHTH_MS;
-    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
-    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
-    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
+    uint32_t ms = demo_ms((uint32_t)song_dur_at(ui.carol, idx) * EIGHTH_MS);
     if (idx % PHRASE_LEN == PHRASE_LEN - 1u)
         ms += PHRASE_GAP_MS;
     return ms;
@@ -975,7 +1256,7 @@ static uint32_t song_dur_ms(uint8_t idx)
 static uint32_t song_vel(uint8_t idx)
 {
     uint32_t v = 88u;
-    uint32_t d = CAROL_DUR[ui.carol][idx];
+    uint32_t d = song_dur_at(ui.carol, idx);
     if (idx % PHRASE_LEN == 0u) v += 18u;
     if (d >= 4u) v += 10u;
     if (d >= 8u) v += 4u;
@@ -1049,13 +1330,40 @@ static void sched_off(void)
  * TURN gets none of them. */
 static void sched_chords(uint8_t idx)
 {
-    uint8_t i, n = CHORD_N[ui.carol][idx];
+    uint8_t i, n = CHORD_N[ui.carol][idx], v, timbre;
     if (n > CHORD_MAX) n = CHORD_MAX;
     for (i = 0; i < n; i++) {
         uint8_t pitch = CHORD_P[ui.carol][idx][i];
-        if (pitch)
-            voice_one_shot(pitch, i ? 26u : 30u, i ? TIM_PAD : TIM_BACKBELL);
+        if (!pitch) continue;
+        v = CHORD_V[ui.carol][idx][i];
+        timbre = CHORD_L[ui.carol][idx][i] > 2u || i ? TIM_PAD : TIM_BACKBELL;
+        voice_one_shot(pitch, v ? v / 3u + 12u : (i ? 26u : 30u), timbre);
     }
+}
+
+/* ---- the full arrangement behind Santa Clause ------------------------- */
+/* Every note of the carol's MIDI, with its real tick, length, velocity and
+ * voice. A SysEx override replaces one carol in RAM without a rebuild. */
+static uint16_t arr_count(uint8_t c)
+{
+    return c == ui.arr_slot && ui.arr_loaded ? ui.arr_ram_n : ARR_N[c];
+}
+static uint8_t arr_get(uint8_t c, uint16_t i, const uint8_t *ram, const uint8_t *rom)
+{
+    return c == ui.arr_slot && ui.arr_loaded ? ram[i] : rom[i];
+}
+static uint32_t arr_wait(uint8_t c, uint8_t dt)
+{
+    /* the carol's own sixteenth, from its MIDI's opening tempo
+     * (ARR_SIXTEENTH_MS): the record plays a sixteenth grid, so dots and
+     * eighths survive it. The ALGO tempo the EDIT page sets is the song's
+     * speed here too -- 1x is the written tempo, 1.25x and 1.5x ride the
+     * same scale the demo uses. */
+    uint32_t ms = (uint32_t)dt * ARR_SIXTEENTH_MS[c % ARR_NCAROLS];
+    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
+    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
+    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
+    return ms ? ms : 20u;
 }
 
 /* ------------------------------------------------------ background carol --- */
@@ -1082,6 +1390,7 @@ static void bed_voice(int32_t note, uint32_t vel, uint8_t timbre, float hold, fl
         voices[i].bed = 2;
         voices[i].bed_hold = hold;
         voices[i].bed_gain = gain;
+        voices[i].arr_class = 2;         /* the bed gives way: it is the first voice stolen */
     }
 }
 
@@ -1208,6 +1517,74 @@ static void bed_update(uint32_t now)
     bed_notes(&bed_bass, BED_BASS, BED_BASS_N, TIM_BASS, 8u, 0.9f, now, 2);
     bed_chord_line(now);
     bed_perc_line(now);
+}
+
+/* --------------------------------------------------------- Santa Clause --- */
+/* Santa Clause is the game's own song, played as written: every MIDI note at
+ * its pitch, velocity and length, on the sampled piano. Nothing is added on
+ * top -- the carol plays the MIDI, no band. The four carols are the record
+ * selection; nothing here needs samples beyond the ones the game already
+ * carries. */
+static void sc_off(void)
+{
+    uint32_t v;
+    if (!ui.sc_on) return;
+    ui.sc_on = 0;
+    for (v = 0; v < NVOICES; v++)        /* no held MIDI note survives PLAY */
+        if (voices[v].off_at) voice_release_slot(v);
+    sched_off();                         /* let the last demo note ring out */
+    ui.carol = ui.sc_prev_carol;         /* the game keeps its own song choice */
+}
+static void sc_tick(uint32_t now)
+{
+    uint16_t n, i;
+    uint8_t c, dt, w, pitch, vel, len;
+    uint32_t v;
+    int slot;
+    if (!ui.sc_on) return;
+    for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
+        if (voices[v].off_at && now >= voices[v].off_at) voice_release_slot(v);
+    if (now < ui.sc_next_at) return;
+    c = ui.carol;
+    n = arr_count(c);
+    if (!n) { ui.sc_next_at = now + 200u; return; }
+    i = ui.arr_idx;
+    /* Every note of the MIDI, on the piano it was written for: its own pitch,
+     * velocity and written length. No class split, no fixed one-shot tail. */
+    for (;;) {
+        w = arr_get(c, i, ui.arr_ram_w, ARR_W[c]);   /* kept for the harness only */
+        pitch = arr_get(c, i, ui.arr_ram_p, ARR_P[c]);
+        vel = arr_get(c, i, ui.arr_ram_v, ARR_V[c]);
+        len = arr_get(c, i, ui.arr_ram_l, ARR_L[c]);
+        slot = voice_on(pitch, vel, TIM_PIANO, 1);
+        if (slot >= 0) {
+            voices[slot].rel_scale = 0.3f;          /* a piano's short fade, not the game's 1.16 s */
+            voices[slot].atk_scale = 5.0f;          /* ~6 ms: the clip's own strike, not a click */
+            /* The MIDI's own dynamics, un-compressed, with the lead on top:
+             * the game's curve (2 dB from pp to ff) flattens a performance
+             * until the accompaniment sings the tune instead of the melody. */
+            voices[slot].vel = 0.30f + 0.70f * (float)vel / 127.0f;
+            voices[slot].vmix = w == 0u ? 0.75f : w == 2u ? 0.55f : 0.42f;
+            voices[slot].off_at = now + arr_wait(c, len ? len : 1u);
+            voices[slot].arr_class = w;             /* lead notes are stolen last */
+        }
+#ifdef PLAT_HOST
+        if (arr_trace_on)
+            printf("ARRTRACE idx=%u p=%u w=%u v=%u l=%u slot=%d steal=%d sw=%u\n",
+                   (unsigned)i, (unsigned)pitch, (unsigned)w, (unsigned)vel,
+                   (unsigned)len, arr_trace_slot, (int)arr_trace_stolen, (unsigned)arr_trace_stolen_class);
+#endif
+        ui.arr_last = pitch;
+        ui.sc_step = (uint8_t)((ui.sc_step + 1u) % NSONG_NOTES);
+        i++;
+        if (i >= n) { i = 0; ui.arr_tick = 0u; break; }
+        dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
+        if (dt) { ui.arr_tick = (uint8_t)(ui.arr_tick + dt); break; }
+    }
+    ui.arr_idx = i;
+    dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
+    ui.sc_next_at = now + arr_wait(c, dt ? dt : 1u);
+    ui.redraw = 1;
 }
 
 static void start_listen(void)
@@ -1372,7 +1749,7 @@ static void finish_level(void)
         app_say("SONG COMPLETE", CAROL_NAME[ui.carol]);
     } else {
         snd_stop();                      /* no clip under the success phrase */
-        ui.clear_idx = 0;                /* the carol's first eight notes, on piano with its chords */
+        ui.clear_idx = 0;                /* the carol's hook, written lengths, piano with its notes */
         ui.clear_at = plat_ms() + 150u;
         ui.flash_until = plat_ms() + 2500u;
         ui.state = ST_RESULT;
@@ -1413,7 +1790,7 @@ static void play_note(uint32_t k, uint32_t vel)
     if (note == song_note((uint8_t)si)) {
         ui.key_good |= (1u << k);                      /* correct at press: green dot until release */
         voice_on(note, vel, snd_timbre(snd_id()), 1);   /* your turn: just the sound you picked */
-        staff_note_add(note, 0, CAROL_DUR[ui.carol][si]);   /* the correct head, in ink */
+        staff_note_add(note, 0, song_dur_at(ui.carol, si));   /* the correct head, in ink */
         ui.score += 100u + 25u * (ui.combo < 8u ? ui.combo : 8u);   /* a streak is worth more than a note */
         ui.combo++;
         ui.hits++;
@@ -1577,6 +1954,17 @@ static void input(void)
                     ui.state = ui.qr_from; ui.redraw = 1;
                     app_say(ui.qr_from == ST_TITLE ? APP_NAME : "", "");
                 }
+            } else if (ui.state == ST_SANTA) {
+                if (ui.sc_on) { sc_off(); app_say("STOPPED", ""); }
+                else {
+                    sched_off();
+                    ui.sc_prev_carol = ui.carol;
+                    ui.carol = ui.sc_rec;
+                    ui.sc_on = 1; ui.sc_step = 0; ui.sc_next_at = plat_ms() + 400u;
+                    ui.arr_idx = 0; ui.arr_tick = 0;
+                    app_say("PLAYING", CAROL_NAME[ui.carol]);
+                }
+                ui.redraw = 1;
             }
         } else if (k == B_EDIT) {
             sched_off();
@@ -1584,6 +1972,8 @@ static void input(void)
             ui.state = ST_SOUND; ui.redraw = 1; app_say("SOUND", SND_NAME[snd_id()]);
         } else if (k == B_HOME) {
             sched_off();
+            if (ui.state == ST_SANTA) ui.carol = ui.sc_prev_carol;
+            sc_off();                        /* leaving Santa Clause lifts the needle */
             ui.satan = 0;                    /* HOME: Satan Mode ends; a fresh PLAY starts over */
             ui.frosty_melt = 0;              /* the turn is over: Frosty is whole again */
             ui.state = ST_TITLE; ui.redraw = 1; app_say(APP_NAME, "");
@@ -1602,8 +1992,12 @@ static void input(void)
                 show_badge(ui.state, ui.carol, (uint8_t)(lv ? lv : 1u));
             }
         } else if (k == B_SEQ && ui.state == ST_TITLE) {
-            snd_stop();                    /* SEQ replays from the top, even mid-intro */
-            snd_play_id(SND_CLIP_INTRO); /* Santa's intro voice, from the title screen only */
+            sched_off();
+            sc_off();
+            ui.sc_prev_carol = ui.carol;
+            ui.sc_rec = ui.carol;
+            ui.state = ST_SANTA; ui.redraw = 1;
+            app_say("SANTA CLAUSE", CAROL_NAME[ui.sc_rec]);
         } else if (k == B_GLO) {
             set.rsv[0] = (uint8_t)((set.rsv[0] + 1u) % NMODES);
             set_dirty = 1;
@@ -1646,6 +2040,16 @@ static void input(void)
             t = ((t % NTEMPO) + NTEMPO) % NTEMPO;
             set.grain = (uint8_t)t; set_dirty = 1;
             app_say("TEMPO", TEMPO_NAME[set.grain]);
+        } else if (ui.state == ST_SANTA) {
+            if (k == EN_PRESET) {
+                sc_off();
+                ui.sc_rec = (uint8_t)((ui.sc_rec + e + NCAROLS) % NCAROLS);
+                ui.carol = ui.sc_rec;
+                ui.arr_idx = 0; ui.arr_tick = 0;
+                app_say(CAROL_NAME[ui.sc_rec], "");
+            } else if (k == EN_K1) sc_knob_turn(ui.sc_rec, 0u, e);
+            else if (k == EN_K2) sc_knob_turn(ui.sc_rec, 1u, e);
+            else if (k == EN_K3) sc_knob_turn(ui.sc_rec, 2u, e);
         }
     }
     if (keys != ui.keys || btn != ui.btn)
@@ -1687,13 +2091,14 @@ static float ph_sin(uint32_t ph, float k);   /* defined with the sprites, below 
 static void tick_game(void)
 {
     uint32_t now = plat_ms();
+    uint8_t ci, vi;
     if (ui.state == ST_LISTEN) {
         if (ui.listen_idx < level_len() && now >= ui.listen_at) {
             uint8_t played = (uint8_t)listen_pos(ui.listen_idx);
             int32_t note = song_note(played);
             sched_on(note, snd_timbre(snd_id()), song_vel(played));
             sched_chords(played);        /* the MIDI's chords back the demo, never your turn */
-            staff_note_add(note, 0, CAROL_DUR[ui.carol][played]);   /* the demo's note lands on the staff as it sounds */
+            staff_note_add(note, 0, song_dur_at(ui.carol, played));   /* the demo's note lands on the staff as it sounds */
             ui.led_at = now;
             ui.listen_idx++;
             ui.listen_at = now + song_dur_ms(played);
@@ -1720,13 +2125,17 @@ static void tick_game(void)
                 ui.conf_life[i]--;
             }
         }
-        /* The level clear's own little flourish: the first eight notes of
-         * the carol just played, on piano with the MIDI chords underneath. */
+        /* The level clear's own little flourish: the carol's HOOK -- Jingle
+         * Bells' "jingle all the way" refrain, the other three their
+         * opening notes -- as the score wrote it, on piano
+         * with the few notes that sound under each, at the demo's tempo. */
         if (ui.state == ST_RESULT && ui.clear_idx < 8u && now >= ui.clear_at) {
-            sched_on(song_note(ui.clear_idx), TIM_PIANO, 100u);
-            sched_chords(ui.clear_idx);
+            ci = ui.clear_idx;
+            sched_on(SONG_CLEAR_P[ui.carol][ci], TIM_PIANO, 100u);
+            for (vi = 0; vi < SONG_CLEAR_N[ui.carol][ci]; vi++)
+                voice_one_shot(SONG_CLEAR_C[ui.carol][ci][vi], 44u, TIM_BACKBELL);
+            ui.clear_at = now + demo_ms((uint32_t)SONG_CLEAR_L[ui.carol][ci] * EIGHTH_MS);
             ui.clear_idx++;
-            ui.clear_at = now + 200u;
         }
         /* The song's end: Santa's jingle, or the arpeggio standing in for
          * the reward clip when this build has no recorded sounds. */
@@ -2702,11 +3111,12 @@ static void draw_content(void)
         ttext(126, 120, &FONT_XS, "TURN SELECT", C_GRAY);
 if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second */
             ttext(10, 140, &FONT_S, "PRESS PLAY", RGB(120, 255, 140));
-        /* SAVE box: what SAVE keeps. */
-        draw_frame(6, 162, 150, 62, 1);
-        ttext(14, 170, &FONT_XS, "KEEP SCORE", C_HEADER);
-        ttext(14, 186, &FONT_S, "PRESS SAVE TO", C_WHITE);
-        ttext(14, 202, &FONT_S, "KEEP PROGRESS", C_WHITE);
+        /* SANTA CLAUSE card: the record player, and what SAVE keeps. */
+        draw_frame(6, 162, 150, 70, 1);
+        ttext(14, 170, &FONT_XS, "SANTA CLAUSE", C_HEADER);
+        ttext(14, 186, &FONT_XS, "PRESS SEQ TO", C_WHITE);
+        ttext(14, 198, &FONT_XS, "PLAY RECORDS", C_WHITE);
+        ttext(14, 210, &FONT_XS, "SAVE: KEEP SCORE", C_GRAY);
         frosty(198, 234, ui.frame);       /* over the boxes, so he stands in front of the SONG box's corner */
         break;
     }
@@ -2869,6 +3279,32 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         frosty(198, 234, ui.frame);       /* top layer: over the text */
         break;
     }
+    case ST_SANTA: {
+        char n[8];
+        draw_frame(10, 32, 220, 110, 1);
+        {
+            int32_t hw = ttext(0, -5000, &FONT_B, "SANTA CLAUSE", C_HEADER);
+            ttext((240 - hw) / 2, 38, &FONT_B, "SANTA CLAUSE", C_HEADER);
+        }
+        ttext(18, 64, &FONT_S, CAROL_NAME[ui.sc_rec], C_WHITE);
+        if (ui.song_loaded & (1u << ui.sc_rec))
+            ttext(18, 76, &FONT_XS, "SONG EDITED", RGB(255, 200, 60));
+        {
+            uint8_t t = set.grain < NTEMPO ? set.grain : TEMPO_1X;
+            ttext(158, 66, &FONT_XS, TEMPO_NAME[t], C_GRAY);
+        }
+        int_text(sc_knob_get(ui.sc_rec, 0u), n); ttext(18, 88, &FONT_XS, "K1 FILTER", C_GRAY);
+        ttext(104, 88, &FONT_XS, n, C_WHITE);
+        int_text(sc_knob_get(ui.sc_rec, 1u), n); ttext(18, 100, &FONT_XS, "K2 WOBBLE", C_GRAY);
+        ttext(104, 100, &FONT_XS, n, C_WHITE);
+        int_text(sc_knob_get(ui.sc_rec, 2u), n); ttext(18, 112, &FONT_XS, "K3 DUST", C_GRAY);
+        ttext(104, 112, &FONT_XS, n, C_WHITE);
+        ttext(18, 124, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
+        ttext(110, 124, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
+        santa_spr(198, 234, ui.sc_step / 4u + ui.frame / 8u);   /* he waves with the record */
+        frosty(146, 234, ui.frame + ui.sc_step / 2u);           /* and Frosty bobs beside him */
+        break;
+    }
     default:
         break;
     }
@@ -2879,15 +3315,89 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
     midi_modal();                               /* the mode's modal, over everything */
 }
 
+/* The worn television: while a record plays, the same three knobs that wear
+ * the sound wear the picture. K2 bends each scanline, K1 softens the low
+ * numbers and thins the high ones, K3 snows on it. All of it runs on the
+ * finished canvas, so the game's own drawing code stays untouched and a
+ * stopped player shows a clean screen. */
+static uint32_t worn_seed = 0x2545F491u;
+static void worn_screen(void)
+{
+    uint16_t row[240];
+    uint32_t y, x, i;
+    uint8_t k1, k2, k3;
+    float t1, t2, t3;
+    int32_t shift;
+    if (ui.state != ST_SANTA || !ui.sc_on || cv_w > 240u)
+        return;
+    k1 = sc_knob_get(ui.sc_rec, 0u);
+    k2 = sc_knob_get(ui.sc_rec, 1u);
+    k3 = sc_knob_get(ui.sc_rec, 2u);
+    if (k1 == 0u && k2 == 0u && k3 == 0u)
+        return;
+    t1 = (float)k1 / 10.0f;
+    t2 = (float)k2 / 10.0f;
+    t3 = (float)k3 / 10.0f;
+    for (y = 0; y < cv_h; y++) {
+        if (t2 > 0.0f) {
+            /* a slow bend down the screen plus a little wave, no more than
+             * three pixels either way at level 10 */
+            shift = (int32_t)(3.0f * t2 * fm_sinf((float)y * 0.11f + (float)ui.frame * 0.05f)
+                              + 1.0f * t2 * fm_sinf((float)y * 0.031f - (float)ui.frame * 0.017f));
+            if ((y + ui.frame / 3u) % 37u == 0u)
+                shift += (int32_t)(2.0f * t2);     /* a torn line now and then */
+            for (x = 0; x < cv_w; x++)
+                row[x] = cv_px[y * cv_w + ((x + shift + (int32_t)cv_w) % (int32_t)cv_w)];
+            for (x = 0; x < cv_w; x++)
+                cv_px[y * cv_w + x] = row[x];
+        }
+        if (t1 > 0.0f) {
+            /* soften: blend with the pixel to the right; thin: pull away from
+             * it, which brings out the edges. Strength is 0..4 eighths. */
+            int32_t w = (int32_t)(8.0f * (t1 <= 0.5f ? t1 * 2.0f : (t1 - 0.5f) * 2.0f));
+            for (x = 0; x < cv_w; x++)
+                row[x] = cv_px[y * cv_w + x];
+            for (x = 0; x < cv_w; x++) {
+                uint16_t c = swap16(row[x]), n = swap16(row[x + 1u < cv_w ? x + 1u : x]);
+                int32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+                int32_t rn = (n >> 11) & 31, gn = (n >> 5) & 63, bn = n & 31;
+                if (t1 <= 0.5f) {
+                    r = (r * (8 - w) + rn * w) >> 3;
+                    g = (g * (8 - w) + gn * w) >> 3;
+                    b = (b * (8 - w) + bn * w) >> 3;
+                } else {
+                    r += (r - rn) * w / 4; g += (g - gn) * w / 4; b += (b - bn) * w / 4;
+                    r = r < 0 ? 0 : r > 31 ? 31 : r;
+                    g = g < 0 ? 0 : g > 63 ? 63 : g;
+                    b = b < 0 ? 0 : b > 31 ? 31 : b;
+                }
+                cv_px[y * cv_w + x] = swap16((uint16_t)((r << 11) | (g << 5) | b));
+            }
+        }
+    }
+    if (t3 > 0.0f) {
+        uint32_t n = (uint32_t)(140.0f * t3);
+        for (i = 0; i < n; i++) {
+            worn_seed = worn_seed * 1664525u + 1013904223u;
+            x = (worn_seed >> 16) % cv_w;
+            worn_seed = worn_seed * 1664525u + 1013904223u;
+            y = (worn_seed >> 16) % cv_h;
+            cv_px[y * cv_w + x] = swap16((i & 3u) ? RGB(190, 195, 210) : C_WHITE);
+        }
+    }
+}
+
 static void draw(void)
 {
     draw_dy = 0;
     cv_begin(240, 144, C_BLACK);
     draw_content();
+    worn_screen();
     cv_blit(0, 0);
     draw_dy = 144;
     cv_begin(240, 96, C_BLACK);
     draw_content();
+    worn_screen();
     cv_blit(0, 144);
     draw_dy = 0;
 }
@@ -2935,6 +3445,11 @@ void app_ui_init(void)
     ui.keys = touch_keys();              /* held inputs at boot are not fresh presses */
     ui.btn = plat_buttons();
     ui.st_n = 0; ui.st_pos = 0;
+    ui.sc_rec = ui.carol; ui.sc_prev_carol = ui.carol; ui.sc_on = 0; ui.sc_step = 0;
+    ui.arr_idx = 0; ui.arr_tick = 0;
+#ifdef PLAT_HOST
+    arr_trace_on = getenv("FM1B_ARR_TRACE") != NULL;
+#endif
     ui.redraw = 1;
     snd_play_id(SND_CLIP_INTRO);         /* Santa's intro voice, once at boot on the title screen */
     app_say(APP_NAME, "");
@@ -2952,12 +3467,132 @@ void app_frame(void)
     amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_RESULT || ui.state == ST_SONGDONE
                          || ui.state == ST_SOUND || ui.state == ST_SCAN);
     bed_update(plat_ms());
+    if (ui.state == ST_SANTA && ui.sc_on) sc_tick(plat_ms());
+    else sc_off();
+    sc_active = (uint8_t)(ui.state == ST_SANTA && ui.sc_on);
+    sc_rec_now = ui.sc_rec;
+    sc_filter = sc_knob_get(ui.sc_rec, 0u);
+    sc_wobble = sc_knob_get(ui.sc_rec, 1u);
+    sc_dust = sc_knob_get(ui.sc_rec, 2u);
     if (ann_on())
         ann_tick(plat_ms());
     if (ui.redraw) {
         ui.redraw = 0;
         draw();
     }
+}
+
+/* A frame from the computer: F0 7D 53 01 SLOT "notes N:L ... bass N:L ..." F7.
+ * It replaces one carol in RAM only, so the emulator can audition an edited
+ * text file without a rebuild; a reboot clears it. The device has no sender. */
+static int sc_token(const uint8_t *p, uint32_t n, uint32_t *at, char *t)
+{
+    uint32_t k = 0;
+    while (*at < n && p[*at] == ' ') (*at)++;
+    while (*at < n && p[*at] != ' ' && k < 12u) t[k++] = (char)p[(*at)++];
+    t[k] = 0;
+    while (*at < n && p[*at] == ' ') (*at)++;
+    return k != 0u;
+}
+static int sc_eq(const char *t, const char *word)
+{
+    while (*t && *word && *t == *word) { t++; word++; }
+    return !*t && !*word;
+}
+static int sc_pair(const char *t, uint32_t *note, uint32_t *len)
+{
+    uint32_t i = 0, a = 0, b = 0, part = 0;
+    while (t[i]) {
+        if (t[i] == ':') { if (part) return 0; part = 1; i++; continue; }
+        if (t[i] < '0' || t[i] > '9') return 0;
+        if (part) b = b * 10u + (uint32_t)(t[i] - '0');
+        else a = a * 10u + (uint32_t)(t[i] - '0');
+        i++;
+    }
+    if (!part || a < 36u || a > 96u || b < 1u || b > 8u) return 0;
+    *note = a; *len = b;
+    return 1;
+}
+static int sc_hex(uint8_t c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+/* One arrangement event: DTPPLLVVW, two hex digits per field and a voice
+ * digit (0 lead, 1 accompaniment, 2 bass). */
+static int sc_arr_token(const char *t, uint8_t *dt, uint8_t *p, uint8_t *l, uint8_t *v, uint8_t *w)
+{
+    int k, val[4];
+    for (k = 0; k < 8; k++) if (!t[k]) return 0;
+    if (t[8] < '0' || t[8] > '2' || t[9]) return 0;
+    for (k = 0; k < 4; k++) {
+        val[k] = sc_hex((uint8_t)t[k * 2]) * 16 + sc_hex((uint8_t)t[k * 2 + 1]);
+        if (val[k] < 0 || val[k] > 255) return 0;
+    }
+    *dt = (uint8_t)val[0]; *p = (uint8_t)val[1];
+    *l = (uint8_t)val[2]; *v = (uint8_t)val[3]; *w = (uint8_t)(t[8] - '0');
+    return 1;
+}
+int app_sysex(const uint8_t *p, uint32_t n)
+{
+    uint32_t at = 4u, note, len, nn = 0u, nb = 0u, part = 0u;
+    char tok[16];
+    uint8_t slot, op;
+    if (n < 5u || p[0] != 0x7Du || p[1] != 0x53u) return 0;
+    op = p[2];
+    if (op != 0x01u && op != 0x02u) return 0;
+    slot = p[3];
+    if (slot >= SONG_N) return 1;
+    if (op == 0x02u) {
+        /* A full arrangement is too big for one 640-byte USB SysEx frame.
+         * F0 7D 53 02 SLOT PART PARTS <up to 55 events> F7, in order. */
+        uint16_t k, base;
+        uint8_t part, parts;
+        if (n < 7u) return 1;
+        part = p[4]; parts = p[5];
+        if (part >= parts || (uint32_t)part * ARR_CHUNK >= ARR_MAX) return 1;
+        at = 6u; base = (uint16_t)(part * ARR_CHUNK); k = 0;
+        while (at < n && sc_token(p, n, &at, tok)) {
+            if (sc_eq(tok, "arr") || sc_eq(tok, "name")) continue;
+            if (base + k >= ARR_MAX || !sc_arr_token(tok, &ui.arr_ram_dt[base + k],
+                                                     &ui.arr_ram_p[base + k], &ui.arr_ram_l[base + k],
+                                                     &ui.arr_ram_v[base + k], &ui.arr_ram_w[base + k])) return 1;
+            k++;
+        }
+        if (!k || part + 1u != parts) return 1;   /* the last part completes the song */
+        ui.arr_ram_n = (uint16_t)(base + k); ui.arr_slot = slot; ui.arr_loaded = 1;
+        ui.arr_idx = 0; ui.arr_tick = 0;
+        ui.song_loaded = (uint8_t)(ui.song_loaded | (1u << slot));
+        ui.redraw = 1; app_say("SONG LOADED", "");
+        return 1;
+    }
+    while (at < n && sc_token(p, n, &at, tok)) {
+        if (sc_eq(tok, "name")) { part = 3u; continue; }   /* a song file's name line */
+        if (part == 3u) {                                  /* skip its words until a field */
+            if (sc_eq(tok, "notes")) part = 1u;
+            else if (sc_eq(tok, "bass")) part = 2u;
+            continue;
+        }
+        if (sc_eq(tok, "notes")) { part = 1u; continue; }
+        if (sc_eq(tok, "bass")) { part = 2u; continue; }
+        if (!sc_pair(tok, &note, &len)) return 1;
+        if (part == 1u && nn < SONG_LEN) {
+            ui.song_notes[slot][nn] = (uint8_t)note;
+            ui.song_dur[slot][nn] = (uint8_t)len;
+            nn++;
+        } else if (part == 2u && nb < SONG_BASS_N) {
+            ui.song_bass[slot][nb][0] = (uint8_t)note;
+            ui.song_bass[slot][nb][1] = (uint8_t)len;
+            nb++;
+        }
+    }
+    if (nn != SONG_LEN || nb != SONG_BASS_N) return 1;
+    ui.song_loaded = (uint8_t)(ui.song_loaded | (1u << slot));
+    ui.redraw = 1;
+    app_say("SONG LOADED", "");
+    return 1;
 }
 
 #ifdef PLAT_HOST
@@ -2992,6 +3627,19 @@ int app_expect(const char *what, int *got)
     }
     else if (!strcmp(what, "tempo")) *got = (int)(set.grain < NTEMPO ? set.grain : TEMPO_1X);
     else if (!strcmp(what, "ambient")) *got = (int)amb_want;
+    else if (!strcmp(what, "sc_rec")) *got = (int)ui.sc_rec;
+    else if (!strcmp(what, "sc_playing")) *got = (int)ui.sc_on;
+    else if (!strcmp(what, "song_loaded")) *got = (int)ui.song_loaded;
+    else if (!strcmp(what, "arr_n")) *got = (int)arr_count(ui.carol);
+    else if (!strcmp(what, "arr_ram")) *got = (int)ui.arr_loaded;
+    else if (!strcmp(what, "arr_idx")) *got = (int)ui.arr_idx;
+    else if (!strcmp(what, "arr_note")) *got = (int)ui.arr_last;
+    else if (!strcmp(what, "sat_peak")) *got = (int)(sc_sat_peak * 100.0f);
+    else if (!strcmp(what, "sat_pm")) *got = sc_sat_tot ? (int)(sc_sat_over * 1000u / sc_sat_tot) : 0;
+    else if (!strcmp(what, "sc_step")) *got = (int)ui.sc_step;
+    else if (!strcmp(what, "sc_k1")) *got = (int)sc_knob_get(ui.sc_rec, 0u);
+    else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);
+    else if (!strcmp(what, "sc_k3")) *got = (int)sc_knob_get(ui.sc_rec, 2u);
     else if (!strcmp(what, "bed_note")) *got = bed_last_note;      /* -1 before the first note */
     else if (!strcmp(what, "bed_pos")) *got = bed_on ? (int)bed_tune.idx : -1;
     else if (!strcmp(what, "bed_wrap")) *got = (int)bed_wraps;

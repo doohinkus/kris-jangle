@@ -1,11 +1,12 @@
 # Kris Jangle in the host simulator: tools/build.py kris-jangle --host, then
 #   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/basic.txt kris-jangle/build/host
-# Levels build cumulatively: level 1 is 3 notes (64,64,64), level 2 adds the
-# next 3 (64,64,64) on top, and level 11 is the whole 32-note song.
-# Demo timing is rhythmic now (EIGHTH_MS 180, CAROL_DUR eighths per note,
-# plus a 200 ms phrase breath): the Jingle Bells level-1 notes are 2+2+4
-# eighths, so LISTEN takes ~400+1440 ms; level 2 is 2+2+4+2+2+2 eighths
-# plus one phrase breath, ~400+2520+200 ms. The waits below carry that margin.
+# Levels build cumulatively: level 1 is 3 notes (55,64,62), level 2 adds the
+# next 3 (60,55,55) on top, and level 11 is the whole 32-note song.
+# Demo timing is rhythmic (EIGHTH_MS 180, CAROL_DUR eighths per note,
+# plus a 200 ms phrase breath): the Jingle Bells level-1 notes are 2+2+2
+# eighths, so LISTEN takes ~400+720 ms at 1.5x; level 2 is 2+2+2+2+6+1
+# eighths plus one phrase breath, ~400+(3960/1.5)+200 ms. The waits below
+# carry that margin.
 wait 800
 expect snd 1
 shot boot.png
@@ -50,15 +51,15 @@ expect carol 0
 tap PLAY
 wait 700
 expect state 1
-expect chord_total 227                   # the four MIDIs' chord notes, generated into chord_data.h
-expect backing_on 1                      # the MIDI's chords play behind the demo
+expect chord_total 27                    # the scores' notes that sound WITH a melody onset, generated into chord_data.h (the beginner prints accompany sparsely)
+expect backing_on 0                      # Jingle Bells' reading is melody alone: nothing behind the demo
 wait 2300
 expect state 2
 expect len 3
 expect ambient 0                         # the pad gives way while you play
 expect tempo 2                           # the default is now 1.5x demo speed
-# EASY: the first key to press (64 -> key 11) shows as the steady mid-level key
-expect mid 11
+# EASY: the first key to press (55 -> key 2) shows as the steady mid-level key
+expect mid 2
 # idle: hesitating never counts as a miss and never reaches GRUMP;
 # only wrong keys do (the old timed window looped PLAY -> GRUMP forever)
 wait 3000
@@ -70,9 +71,9 @@ tap GLO
 wait 60
 expect mode 1
 expect mid -1
-key 11 down
+key 2 down
 wait 60
-key 11 up
+key 2 up
 wait 60
 expect combo 1
 key 11 down
@@ -80,9 +81,9 @@ wait 60
 key 11 up
 wait 60
 expect combo 2
-key 11 down
+key 9 down
 wait 60
-key 11 up
+key 9 up
 wait 60
 expect state 4
 expect level 1
@@ -91,42 +92,44 @@ expect combo 3
 expect perfect 1
 expect new_best 1
 expect ambient 1
-# the level clear is the confetti and the carol's own first eight notes, on
-# piano with their chords: no clip, and Santa's jingle is for the song's end
+# the level clear is the confetti and the carol's HOOK -- Jingle Bells'
+# "jingle all the way" refrain, 20 eighths of it, ~2.4 s at 1.5x -- on
+# piano with the score's few notes under it; Santa's jingle is for the
+# song's end
 expect snd 0
 expect clear_note 0
 shot result.png
-wait 1800
+wait 2800
 expect clear_note 8
-# level 2: the same 3 notes plus the next 3 (64,64,64)
+# level 2: the same 3 notes plus the next 3 (60,55,55)
 tap PLAY
 wait 5000
 expect state 2
 expect level 2
 expect len 6
-key 11 down
+key 2 down
 wait 60
-key 11 up
-wait 60
-key 11 down
-wait 60
-key 11 up
+key 2 up
 wait 60
 key 11 down
 wait 60
 key 11 up
 wait 60
-key 11 down
+key 9 down
 wait 60
-key 11 up
+key 9 up
 wait 60
-key 11 down
+key 7 down
 wait 60
-key 11 up
+key 7 up
 wait 60
-key 11 down
+key 2 down
 wait 60
-key 11 up
+key 2 up
+wait 60
+key 2 down
+wait 60
+key 2 up
 wait 60
 expect state 4
 expect level 2
@@ -320,14 +323,21 @@ tap SAVE
 wait 60
 # Boot intro is verified by the wait 800 at the top (snd 1 there), so
 # here we only check the parts that need a running game: HOME does not
-# replay it, and SEQ still does on demand from the title screen.
+# replay it. SEQ now opens Santa Clause instead of replaying it.
 tap HOME
 wait 400
 expect state 0
 expect snd 0
 tap SEQ
-wait 200
-expect snd 1
+wait 60
+expect state 9
+expect sc_rec 1                          # the game's song choice, Deck the Halls
 tap PLAY
-wait 400
-expect snd 0
+wait 60
+expect sc_playing 1
+tap PLAY
+wait 60
+expect sc_playing 0
+tap HOME
+wait 60
+expect state 0

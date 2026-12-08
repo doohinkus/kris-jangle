@@ -6,8 +6,9 @@ tests/song.txt. The song is 32 notes and the levels build up (3, 6, ... 32),
 so the script plays every level's notes in order, and the song's end is what
 the badge (the QR code) is for.
 
-The notes and their lengths come from app.c (the CAROLS and CAROL_DUR tables),
-so the script follows the game when the tune changes.
+The notes and their lengths come from song_data.h (SONG_NOTES and SONG_DUR,
+generated from the score's MIDI), so the script follows the tune when the
+score changes.
 
     python3 tests/mk_song_script.py            (from the app's directory)
     Writes: tests/song.txt
@@ -16,7 +17,7 @@ import pathlib
 import re
 
 APP = pathlib.Path(__file__).resolve().parents[1]
-EIGHTH_MS = 180            # app.c's EIGHTH_MS
+EIGHTH_MS = 180            # app.c's EIGHTH_MS (the demo's own grid)
 PHRASE_GAP_MS = 200        # app.c's PHRASE_GAP_MS
 NOTES_PER_LEVEL = 3
 LEVELS = 11
@@ -24,27 +25,30 @@ KEY0 = 53                  # the first key's MIDI number (app.c: 53 + k)
 
 
 def table(src, marker):
-    """the numbers of a table in app.c: the block between the marker and its "};" """
-    m = re.search(re.escape(marker) + r"[^{]*\{(.*?)\n\};", src, re.S)
+    """the numbers of a generated table: the block after the marker's "{" up
+    to its "};" (the generator closes that brace on the last data line)"""
+    m = re.search(re.escape(marker) + r"[^{}]*\{", src)
     if not m:
-        raise SystemExit(f"app.c: no table {marker}")
-    body = re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
+        raise SystemExit(f"song_data.h: no table {marker}")
+    body = src[m.end():]
+    end = body.index("};")
+    body = re.sub(r"/\*.*?\*/", "", body[:end], flags=re.S)
     return [int(n) for n in re.findall(r"\b(\d+)\b", body)]
 
 
 def main():
-    src = (APP / "app.c").read_text(encoding="utf-8")
-    durs = table(src, "static const uint8_t CAROL_DUR")
-    pitches = table(src, "static const uint8_t CAROLS[NCAROLS]")
+    src = (APP / "song_data.h").read_text(encoding="utf-8")
+    durs = table(src, "static const uint8_t SONG_DUR")
+    pitches = table(src, "static const uint8_t SONG_NOTES")
     song = pitches[:32]
     dur = durs[:32]
     if len(song) != 32 or len(dur) != 32:
-        raise SystemExit(f"app.c: the song is {len(song)} notes, not 32")
+        raise SystemExit(f"song_data.h: the song is {len(song)} notes, not 32")
 
     out = []
     out.append("# Kris Jangle in the host simulator: the whole song, and the badge at its end.")
     out.append("#   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/song.txt kris-jangle/build/host")
-    out.append("# Made by tests/mk_song_script.py (the notes come from app.c).")
+    out.append("# Made by tests/mk_song_script.py (the notes come from song_data.h).")
     out.append("wait 800")
     out.append("expect state 0")
     out.append("expect carol 1")

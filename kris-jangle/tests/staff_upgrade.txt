@@ -1,11 +1,11 @@
-# The CCR4 -> CCR5 upgrade in the host simulator: this run starts from a flash
+# The CCR4 -> CCR6 upgrade in the host simulator: this run starts from a flash
 # image holding a pre-staff settings record (tests/mk_ccr4_image.py):
 #   python3 kris-jangle/tests/mk_ccr4_image.py kris-jangle/build/host/ccr4.bin
 #   FM1B_FLASH=kris-jangle/build/host/ccr4.bin kris-jangle/build/host/kris-jangle_host \
 #       kris-jangle/tests/staff_upgrade.txt kris-jangle/build/host
 # The old record's bytes (score 550, level 1, MEDIUM, PIANO) must survive and
 # the staff must come in as its default, on; SAVE then writes the record in
-# the new shape (40 bytes, store_writes 1), and everything is kept.
+# the new shape (44 bytes with padding, store_writes 1), and everything is kept.
 wait 900
 expect staff 1
 expect mode 1

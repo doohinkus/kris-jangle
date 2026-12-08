@@ -7,7 +7,7 @@ the first 3 notes, and each level adds 3 more on top of all the notes
 before, so level 11 is the whole 32-note song. Accurate notes earn 100
 points each plus 25 for every note in a row (to a cap of 200), a clean level
 adds 250 and a flawless turn another 100; beating your best for the carol is
-called out too. A quiet, original arrangement of Silent Night plays softly
+called out too. A quiet arrangement of Silent Night plays softly
 under the waiting screens — piano melody and chords, a plucked bass and light
 percussion. It fades in, fades out at the end of its 20-second tune and rests
 for four seconds before starting again. While the carol is demonstrated the carol's own chords
@@ -16,9 +16,9 @@ Mode — a recorded jeer from the Grump — before you retry the level. The
 third Grump visit in one song is Satan Mode: his sounds play backwards,
 the level's demo plays backwards, and you replay it backwards. Clear it
 and normal mode resumes at the same level. Finish
-the whole song and you get a celebration screen offering the next song. On the title screen, Santa's recorded voice is just a
-button away: press SEQ to hear his introduction (any other key or button
-stops it).
+the whole song and you get a celebration screen offering the next song. On the title screen, press SEQ to open **Santa Clause**: it plays each carol's full MIDI arrangement — melody, every accompanying note and the bass, with their real lengths and velocities — on a sampled piano, nothing added, while the game's levels still use the 32 lead notes you play (Carol of the Bells' lead states its bell cell twice and then goes on to the climbing bars and the high bells, instead of drilling the twelve repetitions). Turn PRESET to choose a carol and PLAY to start or stop it; K1 sweeps from a warm muffled sound to a thin one, K2 makes the speed wander like an old tape, and K3 adds hiss and crackle. Each knob has levels 0 to 10: 0 is no effect at all, 10 is strongest, and the knob stops at either end. While a song plays the picture wears too: K1 softens or thins it, K2 bends it, K3 snows on it. SAVE keeps each knob for each carol. Each song plays at its printed score's written tempo when ALGO is on 1x;
+the ALGO tempo you set on the EDIT page rides the record and the demo
+together (1.25x, 1.5x). Santa and Frosty move with the song. HOME returns to the game.
 
 ## Contents
 
@@ -54,9 +54,9 @@ The game plays in a winter dusk: a deep blue sky fading to a warm peach at
 the horizon, the first stars out in the dark, firs of different sizes on the
 ridge and the snow below. The boot splash shows the frosted name over it:
 
-![The boot splash](img/splash.png?v=0.16.1 "The boot splash")
+![The boot splash](img/splash.png?v=0.17.0 "The boot splash")
 
-![Kris Jangle title screen](img/screen-title.png?v=0.16.1 "The title screen")
+![Kris Jangle title screen](img/screen-title.png?v=0.17.0 "The title screen")
 
 | Screen | What it shows |
 | --- | --- |
@@ -65,7 +65,7 @@ ridge and the snow below. The boot splash shows the frosted name over it:
 | Your turn | A boxed grid in a wooden frame (snow on the top edge): `YOUR TURN` in the gold header, then `Note: {played} / {total}`, `Score: {score}`, `Combo: {combo}` and `Misses: {misses}` (3 = Grump Mode) in two columns, and a blinking `Press PLAY to Repeat` below the box — PLAY replays the level. In EASY, the key to press stays lit the whole turn. Frosty melts as you miss: the first miss slumps him and tips his hat over his face, the second leaves him a puddle with his hat and scarf lying in it. A new turn puts him back together. |
 | Grump Mode | The Grump jeers (recorded clip), then you retry it. |
 | Satan Mode | The third Grump visit in one song. The Grump's lose sting and jeer play backwards, then the level's demo plays backwards, and you replay it backwards (`PLAY` skips the sounds). Clear it and the backwards level pays double the usual bonus; normal mode resumes where it was. While it lasts the dusk turns to an inferno — red sky bands, embers instead of snow, the ground ash with a hot rim, flames instead of snow on the box tops — and the devil watches the box where Frosty would stand; his own screen spells `EDOM NATAS`. |
-| Result | A boxed grid in a wooden frame (snow on the top edge): `LEVEL CLEAR` in the gold header, then `Score: {score}` and `Level: {level}` in two columns, and a blinking `PRESS PLAY` in a spanning bottom row — PLAY goes to the next level. The confetti falls in two waves, in front of the panel, a sparkle among every third piece, a short phrase from the carol, on piano with its chords, says the level is clear, and Santa waves in the corner, waiting for the song to end. A flawless turn or a new personal best takes over the bottom row for a moment. |
+| Result | A boxed grid in a wooden frame (snow on the top edge): `LEVEL CLEAR` in the gold header, then `Score: {score}` and `Level: {level}` in two columns, and a blinking `PRESS PLAY` in a spanning bottom row — PLAY goes to the next level. The confetti falls in two waves, in front of the panel, the carol's own hook says the level is clear — Jingle Bells plays its "jingle bells, jingle bells, jingle all the way" refrain from the score's bar 17, the other three their opening notes — eight notes with the score's written lengths, on piano, at the ALGO tempo — and Santa waves in the corner, waiting for the song to end. A flawless turn or a new personal best takes over the bottom row for a moment. |
 | Song complete | The whole song played: score, Santa waving his thanks and the confetti, with Santa's jingle. The badge follows on its own — the trophy for the song, the QR code of the carol and the whole song (level 11). PLAY on the badge goes to the next song. |
 | Badge | A QR code on paper, with the carol and the level it is a badge for, `SCAN FOR YOUR BADGE` and `PLAY: BACK`. LFO opens it (on the title, the song's best level; after a level, the level just cleared; after a whole song, the song itself). Scan it with a phone's camera and the page on the phone shows the badge on the ice card — the carol's name, the level, the levels cleared, Frosty and the Grump he was saved from, a green `SAVED` seal, and `Congratulations, you saved Jingle Bells from the Grump. Save more carols to spread holiday cheer.` You can share it as an image. The page is the reference's own world (the indigo-to-rose sky, its snowflake stars, the ice card with its green seal) and is laid out for a phone held either way up: held sideways, the badge and the message stand side by side and the page does not scroll. It works offline after the first load; a badge from a scanned code is a challenge, not a verified trophy (that comes with the sound link). |
 | The staff | On the LISTEN, YOUR TURN and LEVEL CLEAR screens (not the title, the sound page or Grump Mode), a treble clef and five lines write the notes as they are played, on the sky under the boxes: there is no panel behind them, the staff is written in black ink on the dusk, and the firs on the ridge step aside so the ink is not lost in the trees. The demo's notes land on the staff as they sound, yours line up as you press. They carry the tune's own values — a quarter, a half, a dotted quarter — with the head a leaning oval, filled or hollow, the stem on the head's far side, the flag of an eighth, the dot of a dotted note, and a bar line every four beats. The staff is a bar of 4/4 that scrolls: what is written stays until a bar has passed, and the oldest notes leave at the left. A black key's head comes with a sharp sign; a note below the staff (F3 and under) draws its ledger lines. The notes are in ink, a miss in deep crimson (a bright red would not read on the pink sky). On by default — turned off with SELECT on the sound page (below). |
@@ -73,9 +73,9 @@ ridge and the snow below. The boot splash shows the frosted name over it:
 
 With the staff on, it draws under the boxes on the game screens:
 
-![The staff writing the notes](img/screen-staff-listen.png?v=0.16.1 "The staff writing the demo's notes")
+![The staff writing the notes](img/screen-staff-listen.png?v=0.17.0 "The staff writing the demo's notes")
 
-![The staff on the level-clear screen](img/screen-staff-clear.png?v=0.16.1 "The staff under the LEVEL CLEAR box")
+![The staff on the level-clear screen](img/screen-staff-clear.png?v=0.17.0 "The staff under the LEVEL CLEAR box")
 
 ---
 
@@ -85,15 +85,16 @@ With the staff on, it draws under the boxes on the game screens:
 | --- | --- |
 | Keys | Play the level's notes, in the selected sound (PIANO is the default: a sampled grand piano pitch‑shifted over the 27 keys). Holding a key shows a large note modal naming the note and its MIDI number, except on the title/HOME screen (see Held keys, above). Each key also sends its note, with velocity, as MIDI out over USB and Bluetooth (channel 1) while MIDI is on. The Listen playback is not sent — only what you play. On Bluetooth, choose the FM-1 in your app's MIDI input list (it appears as the device name). With MIDI on `IN` or `BOTH`, the notes a phone or a computer sends back over Bluetooth play as well, and count as your turns (see MIDI over Bluetooth, below). |
 | PLAY | Start from the title screen (at the selected `SONG:`), skip Listen, replay a level, go to the next level from the result screen, or start the next song from the song-complete screen. |
-| PRESET | Unassigned in this game; it does nothing. |
-| SELECT | On the HOME screen: cycle the song (`SONG:` — Jingle Bells, Deck the Halls, Merrily on High, O Christmas Tree). Defaults to Deck the Halls; the choice applies to the next game and is session-only. On the SELECT SOUND page (EDIT): turn SELECT to switch the grown-ups' staff on or off; the page shows `SELECT: STAFF` with its state. The staff choice is kept with SAVE. |
+| PRESET | Unassigned in the game; in Santa Clause it chooses the carol. |
+| SELECT | On the HOME screen: cycle the song (`SONG:` — Jingle Bells, Deck the Halls, Carol of Bells, O Christmas Tree). Defaults to Deck the Halls; the choice applies to the next game and is session-only. On the SELECT SOUND page (EDIT): turn SELECT to switch the grown-ups' staff on or off; the page shows `SELECT: STAFF` with its state. The staff choice is kept with SAVE. |
 | ARP, OCT−, OCT+, ENV | Unassigned in this game; they do nothing. |
 | LFO | Show the badge: a QR code on the screen that opens the badge page on a phone (the carol and the level are in the address). On the HOME screen it is the song's best level, after a level the level just cleared. PLAY goes back. After a whole song the badge comes on its own: it is the trophy for the song. |
 | GLO | Cycle the play mode: EASY, MEDIUM, HARD. The mode is shown at the top of every screen. |
 | FX | Cycle the MIDI mode: `OUT`, `IN`, `BOTH`, `OFF` (the screen reader says MIDI OUT, MIDI IN, MIDI BOTH or MIDI OFF). `OUT` sends the keys' notes over USB and Bluetooth, `IN` takes the notes a phone or a computer sends over Bluetooth, `BOTH` does the two. A modal shows the new mode for two seconds, and the mode itself stays in the lower-left corner (see MIDI over Bluetooth, below). The mode is kept with SAVE. |
 | EDIT | Open SELECT SOUND: turn PRESET to change the sound (BELLS, CHOIR, KAZOO, PIANO, FLUTE, SAX), turn ALGO to set the demo speed (1x, 1.25x, 1.5x; 1.5x by default), play keys to audition, PLAY to finish. Both choices are kept with SAVE. |
-| MASTER | Volume. This is the only volume control — sound is always on. |
-| SEQ | On the title screen only: play Santa's intro voice. |
+| MASTER | Volume. Sound is always on. |
+| K1, K2, K3, K4 | Unassigned in the game. In Santa Clause, each has levels 0–10 (0 is no effect, 10 strongest): K1 sweeps from muffled to thin and softens or thins the picture, K2 adds tape wow and bends it, K3 adds hiss and crackle and snows on it; K4 is unassigned for now. |
+| SEQ | On the title screen only: open Santa Clause, the song player. |
 | OCT−, OCT+ | Unassigned in this game; they do nothing. |
 | SAVE | Save your best scores and settings. SAVE lights while there's something to save. |
 | HOME | Back to the title screen. |

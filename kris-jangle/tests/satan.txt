@@ -2,7 +2,7 @@
 #   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/satan.txt kris-jangle/build/host
 # The trigger: three misses in one turn is a Grump visit; the THIRD Grump
 # visit in one song sends you to Satan Mode instead. There the level plays
-# backwards (Deck the Halls level 1 is 72, 70, 69 -> 69, 70, 72) and you
+# backwards (Deck the Halls level 1 is 67, 65, 64 -> 64, 65, 67) and you
 # replay it backwards. Clear it and normal mode resumes at the same level.
 # EASY is on for the steady-key checks: MEDIUM -> HARD -> EASY, and in EASY
 # the next key to press shows as `mid` (its key number, note - 53).
@@ -19,7 +19,7 @@ tap PLAY
 wait 3000
 expect state 2
 expect len 3
-expect mid 19
+expect mid 14
 # the first Grump visit: three wrong presses (key 0 is F3, not in the tune)
 key 0 down
 wait 60
@@ -86,22 +86,22 @@ wait 9000                                # the faster reversed demo starts soone
 expect state 1
 wait 3000
 expect state 2
-# the reversal, seen: EASY's steady key is 69 -> key 16 (forwards it was 19)
-expect mid 16
-# play the level backwards: 69, 70, 72 -> keys 16, 17, 19
-key 16 down
+# the reversal, seen: EASY's steady key is 64 -> key 11 (forwards it was 14)
+expect mid 11
+# play the level backwards: 64, 65, 67 -> keys 11, 12, 14
+key 11 down
 wait 60
-key 16 up
+key 11 up
 wait 60
-expect mid 17
-key 17 down
+expect mid 12
+key 12 down
 wait 60
-key 17 up
+key 12 up
 wait 60
-expect mid 19
-key 19 down
+expect mid 14
+key 14 down
 wait 60
-key 19 up
+key 14 up
 wait 60
 expect satan 0
 expect grumps 0
@@ -109,22 +109,22 @@ expect level 1
 expect state 1
 expect score 875                         # 375 for the three notes, +500 for the backwards clear
 expect redeemed 1                        # the LISTEN callout for the double bonus
-# normal mode resumes: the demo plays forwards again (72 first -> key 19)
+# normal mode resumes: the demo plays forwards again (67 first -> key 14)
 wait 3000
 expect state 2
-expect mid 19
-# and a normal clear works as always: 72, 70, 69 -> keys 19, 17, 16
-key 19 down
+expect mid 14
+# and a normal clear works as always: 67, 65, 64 -> keys 14, 12, 11
+key 14 down
 wait 60
-key 19 up
+key 14 up
 wait 60
-key 17 down
+key 12 down
 wait 60
-key 17 up
+key 12 up
 wait 60
-key 16 down
+key 11 down
 wait 60
-key 16 up
+key 11 up
 wait 60
 expect state 4
 expect score 1600                        # the normal clear pays 375 + 250 + 100 perfect

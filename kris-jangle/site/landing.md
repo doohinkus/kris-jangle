@@ -1,7 +1,7 @@
 # KRIS JANGLE
 
 Kris Jangle is a Christmas game for the M-VAVE FM-1. It plays the start of
-a carol — Jingle Bells, Deck the Halls, Ding Dong Merrily on High, or O Christmas Tree —
+a carol — Jingle Bells, Deck the Halls, Carol of the Bells, or O Christmas Tree —
 and you replay it on the keys, on piano (or the selected sound) throughout. It plays in a
 winter dusk — a deep blue sky fading to peach, the first stars, firs of
 different sizes on the ridge — in a chunky pixel face. The title screen
@@ -21,7 +21,7 @@ crimson — on by default (SELECT on the sound page turns it off). It speaks
 to a screen reader,
 keeps your best scores, and runs in the browser emulator before you flash it.
 
-![Kris Jangle title](manual/img/screen-title.png?v=0.16.1 "Kris Jangle on the FM-1's screen")
+![Kris Jangle title](manual/img/screen-title.png?v=0.17.0 "Kris Jangle on the FM-1's screen")
 
 This is version {{VERSION}}. You install it at your own risk, and the installer can put M-VAVE's own firmware back.
 

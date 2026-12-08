@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Charles Vestal
-# A quiet, original arrangement of Silent Night (Franz Gruber, 1818, public
-# domain) for the waiting screens. Three keeps time in 3/4: six eighth-notes
-# to a bar. "G4:2" is a G4 lasting two eighths, "-:2" a rest, "|" a readable
-# bar line the generator ignores. The tune is the traditional melody; the
-# bass, chords and percussion are this arrangement's own. Edit this file,
-# then run python3 tools/gen_bed.py.
+# The background carol for the waiting screens: Silent Night (Franz Gruber,
+# 1818, public domain). The tune and bass lines are the printed score's own
+# -- homr's reading of Silent-Night-Easy-Full-Score.pdf, committed as
+# art/silent-night.musicxml (provenance in art/OMR.md); regenerate them with
+# python3 tools/score_to_bed.py. The bass sits an octave below the score's
+# left hand; the chords follow its roots and the tune's notes, and the
+# percussion is this arrangement's own. Three keeps time in 3/4: six
+# eighth-notes to a bar. "G4:2" is a G4 lasting two eighths, "-:2" a rest,
+# "|" a readable bar line the generator ignores. Eight bars: the loop is the
+# score's first full period, ending on its half cadence. Edit the score or
+# this file's arrangement lines, then run python3 tools/gen_bed.py.
 name SILENT NIGHT
 tempo 72
 beats 6
@@ -13,8 +18,8 @@ bars 8
 fade_in 2000                              # ms to reach the playing level
 fade_out 2000                             # ms to fade down at the loop's end
 pause 4000                                # ms of silence before the next loop
-tune G4:2 A4:1 G4:1 E4:2 | G4:2 A4:1 G4:1 E4:2 | D5:3 D5:1 B4:2 | C5:2 D5:2 E5:2 | E5:2 E5:2 D5:2 | B4:2 B4:2 D5:2 | C5:2 A4:2 F4:2 | G4:2 E4:2 C4:2
-bass C3:2 -:4 | C3:2 -:4 | G2:2 -:4 | C3:2 -:4 | A2:2 -:4 | E3:2 -:4 | F2:2 -:4 | C3:2 -:4
-chords C:6 C:6 G:6 C:6 | Am:6 Em:6 F:6 C:6
+tune G4:3 A4:1 G4:2 | E4:6 | G4:3 A4:1 G4:2 | E4:6 | D5:4 D5:2 | B4:6 | C5:4 C5:2 | G4:6
+bass C3:6 | B2:6 | Bb2:6 | A2:6 | D2:6 | G2:6 | C3:6 | Bb2:6
+chords C:6 Em:6 G7:6 Am:6 | G:6 G7:6 C:6 G7:6
 kick 1.....|1.....|1.....|1.....|1.....|1.....|1.....|1.....
 shaker ..1..1|..1..1|..1..1|..1..1|..1..1|..1..1|..1..1|..1..1

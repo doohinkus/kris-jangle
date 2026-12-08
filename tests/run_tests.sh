@@ -288,5 +288,25 @@ run stack-c1 sh -c "$CC -std=c99 -Wall -Wextra -Werror -Wno-unused-function -O2 
     $OUT/stack_c1_test"
 run host-dbgstats sh -c "mkdir -p $OUT/dbgstats && $H/template_host tests/dbgstats.txt $OUT/dbgstats && \
     $PY tests/dbgstats_host_test.py $H/template_host $OUT/dbgstats"
+# Kris Jangle's carol data (the Step-1 bug-hunt harness): the generated headers must match the source MIDIs
+run kris-song-data "$PY" kris-jangle/tools/midi_to_song.py --check
+run kris-arr-data "$PY" kris-jangle/tools/check_arrays.py --check
+# each carol's record must actually play the tune it is named after (see refs in the tool)
+run kris-fidelity "$PY" kris-jangle/tools/fidelity.py --strict
+# the arranger-style reader that supplies a record's beat
+run kris-style "$PY" kris-jangle/tests/sty_test.py
+# its piano clip is named c4 but plays C5: check the app plays C4 and E5 at the right pitch
+run kris-pitch sh -c "$PY tools/build.py kris-jangle --host >/dev/null && \
+    $PY kris-jangle/tools/pitch_test.py --check"
+# the Santa Clause scenarios: the player, the song load and both knob save upgrades
+KH=kris-jangle/build/host    # tools/build.py kris-jangle --host writes it there
+run kris-santa sh -c "mkdir -p $KH && $KH/kris-jangle_host kris-jangle/tests/santa.txt $KH && \
+    $KH/kris-jangle_host kris-jangle/tests/songs.txt $KH && \
+    $KH/kris-jangle_host kris-jangle/tests/arrangement.txt $KH"
+run kris-knobs sh -c "mkdir -p $KH && \
+    $PY kris-jangle/tests/mk_ccr5_image.py $KH/ccr5.bin && \
+    FM1B_FLASH=$KH/ccr5.bin $KH/kris-jangle_host kris-jangle/tests/knob_upgrade.txt $KH && \
+    $PY kris-jangle/tests/mk_ccr5_image.py $KH/ccr6.bin ccr6 && \
+    FM1B_FLASH=$KH/ccr6.bin $KH/kris-jangle_host kris-jangle/tests/knob6.txt $KH"
 [ $FAIL -eq 0 ] && echo "all tests passed" || echo "TESTS FAILED"
 exit $FAIL

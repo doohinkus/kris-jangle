@@ -1,0 +1,35 @@
+# The CCR6 -> CCR7 upgrade in the host simulator: the 1..10 knobs (stored as
+# nibbles 0..9) become levels 0..10 through round(10v/9): 0->0, 1->1, 2->2,
+# 4->4, 9->10. Make the fixture and run:
+#   python3 kris-jangle/tests/mk_ccr5_image.py kris-jangle/build/host/ccr6.bin ccr6
+#   FM1B_FLASH=kris-jangle/build/host/ccr6.bin kris-jangle/build/host/kris-jangle_host \
+#       kris-jangle/tests/knob6.txt kris-jangle/build/host
+
+wait 900
+expect best 550
+tap SEQ
+wait 60
+expect state 9
+expect sc_rec 1
+expect sc_k1 1                           # old nibble 1 (level 2)
+expect sc_k3 4                           # old nibble 4 (level 5): (20*4+9)/18 = 4
+turn PRESET 1
+wait 60
+expect sc_rec 2
+expect sc_k1 2                           # old nibble 2
+turn PRESET 2
+wait 60
+expect sc_rec 0
+expect sc_k1 0                           # old nibble 0 (the old cleanest) is the new off
+turn PRESET 3
+wait 60
+expect sc_rec 3
+expect sc_k1 10                          # old nibble 9 (the old strongest) stays 10
+tap SAVE
+wait 60
+expect dirty 0
+reboot
+wait 900
+tap SEQ
+wait 60
+expect sc_k1 1                           # the upgraded record survives a reboot
