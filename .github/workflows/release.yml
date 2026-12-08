@@ -89,6 +89,10 @@ jobs:
       test: |
         set -euo pipefail
         pkg=kris-jangle                                     # <- yours
+        # the generated-data tests (midi_to_song --check, check_arrays,
+        # fidelity) read the score MIDIs: mido, like the Pillow and fribidi
+        # the build step needs, is the repository's own dependency
+        python3 -m pip install --quiet mido
         [ -f "kris-jangle/build/$pkg.fwsc" ]
         tools/build.py kris-jangle --host
         "kris-jangle/build/host/${pkg}_host" kris-jangle/tests/basic.txt kris-jangle/build/host
