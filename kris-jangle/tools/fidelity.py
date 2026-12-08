@@ -3,26 +3,25 @@
 # Copyright (C) 2026 Charles Vestal
 """Prove each record plays the tune it is named after.
 
-Two tiers. A carol with a committed `art/<song>.musicxml` (the score it
-came from) gets the **v2 whole-score check**: every note of the score --
-exact pitch, onset within a sixteenth, duration within a sixteenth --
-against the device data, with no transposition, octave or offset search,
-because the same honest pipeline produced both sides. The other carols get
-the melody search: a reference melody written from traditional
-public-domain scores (ABC sources named beside each ref), matched by note
-onsets, tolerant of transposition/octave/offset -- it answers the question
-the slot labels can't be trusted on: is this tune actually in this record?
-The bug that hid here for months -- a Jingle Bells file whose music was The
-Coventry Carol -- scores near zero either way.
+Every carol arrives from a committed `art/<song>.musicxml` -- homr's
+reading of a printed score (provenance in art/OMR.md) -- so every carol
+gets the same two checks against that one source of truth:
+
+**v2, the gate**: EVERY note of the score -- exact pitch, onset within a
+sixteenth, duration within a sixteenth -- against the device data, with
+no transposition, octave or offset search: the same pipeline produced
+both sides, so an honest pass is exact and silent corruption is
+impossible.
+
+**melody, the sub-report**: the score's own top line, matched the old
+way (onsets tolerant of transposition and offset) and, with --audio,
+rendered through the host and asked of Goertzel whether the pitch
+actually sounds and leads the mix -- a melody buried under the
+accompaniment fails there, which data alone never catches.
 
     python3 tools/fidelity.py              # all four, data
     python3 tools/fidelity.py --audio      # also render and measure the sound
     python3 tools/fidelity.py --strict     # nonzero exit under the threshold
-
---audio renders each matched carol through the host and, at the matched
-onsets, asks Goertzel whether the pitch sounds and sits near the top of
-the spectrum -- a melody buried under the accompaniment fails there,
-which data alone never catches.
 """
 import pathlib
 import re
@@ -38,15 +37,19 @@ THRESHOLD = 0.80          # fraction of reference notes that must be found
 AUDIO_HEARD = 0.70        # ...and actually sound
 AUDIO_TOP = 0.40          # ...and lead the spectrum at least this often
 
-# References: (eighth, MIDI, length in eighths). Written from the scores,
-# one period each; octave placement per the ABC's own register.
-
-# Jingle Bells: reference = the homr reading of Jingle_Bells_C_Major.pdf,
-# committed as art/jingle-bells.musicxml -- the score the record now comes
-# from. The expected note list is read straight from it (all voices whole),
-# on the app's own sixteenth grid, so this is the fidelity v2 check: every
-# note, onset and duration, not just a melody line.
-MUSICXML_REFS = {"jingle-bells": "jingle-bells.musicxml"}
+# References: every carol arrives from a committed score reading --
+# art/<song>.musicxml, homr's notation of the printed PDF (see
+# art/OMR.md). The device data is checked against EVERY note of it --
+# pitch, onset and duration, all voices whole -- on the app's own
+# sixteenth grid (the full_check below); each score's melody line,
+# derived from the same file, remains as a sub-report for the old
+# onset/contour/audio matchers. No hand-written melody tables remain.
+MUSICXML_REFS = {
+    "jingle-bells": "jingle-bells.musicxml",
+    "deck-the-halls": "deck-the-halls.musicxml",
+    "carol-of-the-bells": "carol-of-the-bells.musicxml",
+    "o-christmas-tree": "o-christmas-tree.musicxml",
+}
 
 
 def _musicxml_ref(fname):
@@ -63,64 +66,26 @@ def _musicxml_ref(fname):
     return sorted(ev)
 
 
-JB_FULL = [(t // 2, p, (l + 1) // 2) for t, p, l in _musicxml_ref(MUSICXML_REFS["jingle-bells"])]
+def _melody_ref(ref16):
+    """The score's own melody as the old matcher wants it: at each onset,
+    its highest note, rounded to the eighth grid, collapsed to pitch
+    changes. A sub-report now -- the tune the ear tracks, not the gate."""
+    by_onset = {}
+    for t, p, l in ref16:
+        if t not in by_onset or p > by_onset[t][0]:
+            by_onset[t] = (p, l)
+    seq, prev = [], None
+    for t in sorted(by_onset):
+        p, l = by_onset[t]
+        if p != prev:
+            seq.append(((t + 1) // 2, p, max(1, (l + 1) // 2)))
+            prev = p
+    return seq
 
-# Deck the Halls, trad. (ABC "Deck the Halls [D]", Thornton Rose 2001 via
-# trillian.mit.edu; 16 bars; F# and C# are the key signature).
-DECK_A = [(0, 69, 3), (3, 67, 1), (4, 66, 2), (6, 64, 2),
-          (8, 62, 2), (10, 64, 2), (12, 66, 2), (14, 62, 2),
-          (16, 64, 1), (17, 66, 1), (18, 67, 1), (19, 64, 1), (20, 66, 3), (23, 64, 1),
-          (24, 62, 2), (26, 61, 2), (28, 62, 4)]
-DECK = (DECK_A + [(t + 32, p, d) for t, p, d in DECK_A] +
-        [(64, 64, 3), (67, 66, 1), (68, 67, 2), (70, 64, 2),
-         (72, 66, 3), (75, 67, 1), (76, 69, 2), (78, 64, 2),
-         (80, 66, 1), (81, 68, 1), (82, 69, 2), (84, 71, 1), (85, 73, 1), (86, 74, 2),
-         (88, 73, 2), (90, 71, 2), (92, 69, 4),
-         (96, 69, 3), (99, 67, 1), (100, 66, 2), (102, 64, 2),
-         (104, 62, 2), (106, 64, 2), (108, 66, 2), (110, 62, 2),
-         (112, 71, 1), (113, 71, 1), (114, 71, 1), (115, 71, 1), (116, 69, 3), (119, 67, 1),
-         (120, 66, 2), (122, 64, 2), (124, 62, 4)])
 
-# O Christmas Tree, trad. German (ABC "O Christmas Tree [G]", Thornton Rose /
-# John Chambers, trillian.mit.edu; F# is the key signature).
-OTREE = [(0, 67, 2),
-         (2, 67, 1), (3, 67, 1), (4, 67, 2), (6, 69, 2),
-         (8, 71, 1), (9, 71, 1), (10, 71, 3), (13, 71, 1),
-         (14, 72, 1), (15, 71, 1), (16, 72, 2), (18, 76, 2),
-         (20, 74, 2), (22, 72, 4),
-         (28, 76, 2),
-         (30, 76, 1), (31, 71, 1), (32, 76, 3), (35, 74, 1),
-         (36, 74, 1), (37, 72, 1), (38, 72, 3), (41, 72, 1),
-         (42, 72, 1), (43, 69, 1), (44, 74, 3), (47, 74, 1),
-         (48, 74, 1), (49, 71, 1), (50, 71, 4),
-         (56, 76, 2),
-         (58, 67, 1), (59, 67, 1), (60, 67, 2), (62, 69, 2),
-         (64, 71, 1), (65, 71, 1), (66, 71, 3), (69, 71, 1),
-         (70, 72, 1), (71, 71, 1), (72, 72, 2), (74, 76, 2),
-         (76, 74, 2), (78, 72, 4)]
-
-# Ding Dong Merrily on High, trad. French 16th c. (ABC K:G after Lester's
-# tune-a-day 2012, from the laymusic.org score): A section twice, B section.
-MERRILY_A = ([(0, 67, 2), (2, 67, 2), (4, 69, 1), (5, 67, 1), (6, 66, 1), (7, 64, 1),
-              (8, 62, 6), (14, 62, 2),
-              (16, 64, 2), (18, 67, 2), (20, 67, 2), (22, 66, 2),
-              (24, 67, 4), (28, 67, 4)])
-MERRILY = (MERRILY_A + [(t + 32, p, d) for t, p, d in MERRILY_A] +
-           [(64, 79, 3), (67, 78, 1), (68, 77, 1), (69, 78, 1), (70, 79, 1), (71, 77, 1),
-            (72, 78, 3), (75, 77, 1), (76, 75, 1), (77, 76, 1), (78, 77, 1), (79, 74, 1),
-            (80, 76, 3), (83, 75, 1), (84, 74, 1), (85, 75, 1), (86, 76, 1), (87, 74, 1),
-            (88, 75, 3), (91, 74, 1), (92, 73, 1), (93, 74, 1), (94, 75, 1), (95, 73, 1),
-            (96, 74, 3), (99, 73, 1), (100, 72, 2), (102, 72, 2),
-            (104, 72, 2), (106, 75, 2), (108, 75, 2), (110, 74, 2),
-            (112, 75, 4), (116, 75, 4)])
-
-REFS = {
-    "jingle-bells": [("full song", JB_FULL)],
-    "deck-the-halls": [("16 bars", DECK)],
-    "merrily-on-high": [("A", MERRILY_A), ("B", MERRILY)],
-    "o-christmas-tree": [("period", OTREE)],
-}
-SLOT = {"jingle-bells": 0, "deck-the-halls": 1, "merrily-on-high": 2, "o-christmas-tree": 3}
+REFS = {name: [("melody", _melody_ref(_musicxml_ref(f)))]
+        for name, f in MUSICXML_REFS.items()}
+SLOT = {"jingle-bells": 0, "deck-the-halls": 1, "carol-of-the-bells": 2, "o-christmas-tree": 3}
 
 
 def load_events16(name):

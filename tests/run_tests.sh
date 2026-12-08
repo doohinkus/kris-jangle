@@ -292,7 +292,7 @@ run host-dbgstats sh -c "mkdir -p $OUT/dbgstats && $H/template_host tests/dbgsta
 run kris-song-data "$PY" kris-jangle/tools/midi_to_song.py --check
 run kris-arr-data "$PY" kris-jangle/tools/check_arrays.py --check
 # each carol's record must actually play the tune it is named after (see refs in the tool)
-run kris-fidelity "$PY" kris-jangle/tools/fidelity.py
+run kris-fidelity "$PY" kris-jangle/tools/fidelity.py --strict
 # the arranger-style reader that supplies a record's beat
 run kris-style "$PY" kris-jangle/tests/sty_test.py
 # its piano clip is named c4 but plays C5: check the app plays C4 and E5 at the right pitch

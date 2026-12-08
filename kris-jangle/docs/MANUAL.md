@@ -7,7 +7,7 @@ the first 3 notes, and each level adds 3 more on top of all the notes
 before, so level 11 is the whole 32-note song. Accurate notes earn 100
 points each plus 25 for every note in a row (to a cap of 200), a clean level
 adds 250 and a flawless turn another 100; beating your best for the carol is
-called out too. A quiet, original arrangement of Silent Night plays softly
+called out too. A quiet arrangement of Silent Night plays softly
 under the waiting screens — piano melody and chords, a plucked bass and light
 percussion. It fades in, fades out at the end of its 20-second tune and rests
 for four seconds before starting again. While the carol is demonstrated the carol's own chords
@@ -16,7 +16,8 @@ Mode — a recorded jeer from the Grump — before you retry the level. The
 third Grump visit in one song is Satan Mode: his sounds play backwards,
 the level's demo plays backwards, and you replay it backwards. Clear it
 and normal mode resumes at the same level. Finish
-the whole song and you get a celebration screen offering the next song. On the title screen, press SEQ to open **Santa Clause**: it plays each carol's full MIDI arrangement — melody, every accompanying note and the bass, with their real lengths and velocities — on a sampled piano, nothing added, while the game's levels still use the 32 lead notes you play. Turn PRESET to choose a carol and PLAY to start or stop it; K1 sweeps from a warm muffled sound to a thin one, K2 makes the speed wander like an old tape, and K3 adds hiss and crackle. Each knob has levels 0 to 10: 0 is no effect at all, 10 is strongest, and the knob stops at either end. While a song plays the picture wears too: K1 softens or thins it, K2 bends it, K3 snows on it. SAVE keeps each knob for each carol. Songs play at the tempo set with ALGO (1x by default, 1.25x or 1.5x), shown on the screen. Santa and Frosty move with the song. HOME returns to the game.
+the whole song and you get a celebration screen offering the next song. On the title screen, press SEQ to open **Santa Clause**: it plays each carol's full MIDI arrangement — melody, every accompanying note and the bass, with their real lengths and velocities — on a sampled piano, nothing added, while the game's levels still use the 32 lead notes you play. Turn PRESET to choose a carol and PLAY to start or stop it; K1 sweeps from a warm muffled sound to a thin one, K2 makes the speed wander like an old tape, and K3 adds hiss and crackle. Each knob has levels 0 to 10: 0 is no effect at all, 10 is strongest, and the knob stops at either end. While a song plays the picture wears too: K1 softens or thins it, K2 bends it, K3 snows on it. SAVE keeps each knob for each carol. Each song plays at the tempo its printed score was rendered at — ALGO sets
+the demo speed, not the record's. Santa and Frosty move with the song. HOME returns to the game.
 
 ## Contents
 
@@ -84,7 +85,7 @@ With the staff on, it draws under the boxes on the game screens:
 | Keys | Play the level's notes, in the selected sound (PIANO is the default: a sampled grand piano pitch‑shifted over the 27 keys). Holding a key shows a large note modal naming the note and its MIDI number, except on the title/HOME screen (see Held keys, above). Each key also sends its note, with velocity, as MIDI out over USB and Bluetooth (channel 1) while MIDI is on. The Listen playback is not sent — only what you play. On Bluetooth, choose the FM-1 in your app's MIDI input list (it appears as the device name). With MIDI on `IN` or `BOTH`, the notes a phone or a computer sends back over Bluetooth play as well, and count as your turns (see MIDI over Bluetooth, below). |
 | PLAY | Start from the title screen (at the selected `SONG:`), skip Listen, replay a level, go to the next level from the result screen, or start the next song from the song-complete screen. |
 | PRESET | Unassigned in the game; in Santa Clause it chooses the carol. |
-| SELECT | On the HOME screen: cycle the song (`SONG:` — Jingle Bells, Deck the Halls, Merrily on High, O Christmas Tree). Defaults to Deck the Halls; the choice applies to the next game and is session-only. On the SELECT SOUND page (EDIT): turn SELECT to switch the grown-ups' staff on or off; the page shows `SELECT: STAFF` with its state. The staff choice is kept with SAVE. |
+| SELECT | On the HOME screen: cycle the song (`SONG:` — Jingle Bells, Deck the Halls, Carol of Bells, O Christmas Tree). Defaults to Deck the Halls; the choice applies to the next game and is session-only. On the SELECT SOUND page (EDIT): turn SELECT to switch the grown-ups' staff on or off; the page shows `SELECT: STAFF` with its state. The staff choice is kept with SAVE. |
 | ARP, OCT−, OCT+, ENV | Unassigned in this game; they do nothing. |
 | LFO | Show the badge: a QR code on the screen that opens the badge page on a phone (the carol and the level are in the address). On the HOME screen it is the song's best level, after a level the level just cleared. PLAY goes back. After a whole song the badge comes on its own: it is the trophy for the song. |
 | GLO | Cycle the play mode: EASY, MEDIUM, HARD. The mode is shown at the top of every screen. |

@@ -5,9 +5,10 @@
 # screens (LISTEN, YOUR TURN, LEVEL CLEAR) draw the notes: the demo's as they
 # sound, the player's as they are pressed (a miss in red), with the tune's own
 # values (staff_len: the length in eighths; staff_pos: where the staff is).
-# Level 1 of Jingle Bells is 3 notes, all MIDI 64 = E4 = staff step 2 (the
-# bottom line), with the lengths 2, 2, 4 eighths (quarter, quarter, half); a
-# miss on key 0 (F3, step -4) draws with its ledger lines, an eighth long.
+# Level 1 of Jingle Bells is the score's first three notes: 55, 64, 62
+# (G3, E4, D4), staff steps -3, 2, 1, all 2 eighths (quarters; G3 sits on
+# a ledger line under the staff); a miss on key 0 (F3, step -4) draws with
+# its ledger lines, an eighth long.
 wait 900
 expect state 0
 expect staff 1
@@ -49,18 +50,18 @@ expect state 1
 wait 500
 expect state 1
 expect staff_n 1
-expect staff_step 2
+expect staff_step -3       # G3: below the staff, on a ledger line
 expect staff_len 2         # a quarter
 expect staff_pos 2
 wait 380
 expect state 1
 expect staff_n 3
-expect staff_step 2
-expect staff_len 4         # the last note: a half note
-expect staff_pos 8         # a bar of 4/4 written
+expect staff_step 1        # D4: the third note, just below the bottom line
+expect staff_len 2         # a quarter
+expect staff_pos 6         # three quarters of a 4/4 bar written
 shot staff-listen.png
-# the notes are all E4 (the bottom line): every entry's step is 2
-# (level 1's list ends ~1360 ms after PLAY at 1.5x)
+# the steps are -3, 2, 1 (G3, E4, D4) and (level 1's list ends ~1240 ms
+# after PLAY at 1.5x)
 wait 1200
 expect state 2
 # YOUR TURN: the staff cleared (the entries here are the player's)
@@ -79,24 +80,24 @@ expect staff_len 1         # a miss is an eighth long
 expect staff_pos 1
 expect note_modal 0        # the staff is on: no note modal over it
 shot staff-miss.png
-# then the three correct notes (64 = key 11), each a bottom-line head with
-# the length of the note you were asked to play
-key 11 down
+# then the three correct notes (keys 2, 11, 9), each head drawn with the
+# length of the note you were asked to play
+key 2 down
 wait 100
-key 11 up
+key 2 up
 wait 60
 key 11 down
 wait 100
 key 11 up
 wait 60
-key 11 down
+key 9 down
 wait 100
-key 11 up
+key 9 up
 wait 60
 expect staff_n 4
-expect staff_step 2
-expect staff_len 4         # the last note: a half note
-expect staff_pos 9         # a bar and an eighth: the staff has scrolled
+expect staff_step 1        # D4, the last note's step
+expect staff_len 2         # a quarter
+expect staff_pos 7         # the miss's eighth plus three quarters: the staff has scrolled
 shot staff-clear.png
 # the staff choice is kept with the settings
 tap SAVE
@@ -105,23 +106,26 @@ expect dirty 0
 reboot
 wait 900
 expect staff 1
-# a black key draws the sharp: the game is on Deck the Halls already (its
-# level 1 opens 72, 70, 69 — C5, A#4, A4), steps 7, 5, 5 — the second note's
-# head comes with a sharp sign, and the lengths are 3, 1, 2 eighths (a dotted
-# quarter, an eighth, a quarter)
+# a black key draws the sharp: SELECT to Carol of the Bells (slot 2); its
+# level 1 opens 68, 67, 68 (G#4, G4, G#4 — the score's transposed motif),
+# steps 4, 4, 4 on the SAME line with the sharp toggling, lengths 2, 1, 1
+# eighths (a quarter, two eighths)
+turn SELECT 1
+wait 60
+expect carol 2
 tap PLAY
 wait 60
 expect state 1
-# at 1.5x the notes land at 400, 760 and 880 ms; the turn begins ~1120 ms
-wait 700
+# at 1.5x the notes land at 400, 640 and 760 ms; the turn begins ~880 ms
+wait 600
 expect staff_n 2
-expect staff_step 5
-expect staff_sharp 1
-expect staff_len 1         # the second note: an eighth, with a flag
-wait 150
+expect staff_step 4
+expect staff_sharp 0       # the middle note is the natural, G4, on the same line
+expect staff_len 1         # an eighth, with a flag
+wait 140
 expect staff_n 3
-expect staff_step 5
-expect staff_sharp 0
-expect staff_len 2         # the third note: a quarter
-expect staff_pos 6
+expect staff_step 4
+expect staff_sharp 1       # and back up: G#4 again, the sharp sign returns
+expect staff_len 1
+expect staff_pos 4
 shot staff-sharp.png

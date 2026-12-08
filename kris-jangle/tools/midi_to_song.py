@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Charles Vestal
-"""Compile the carols' .MID arrangements into the app's data.
+"""Compile the carols' score readings into the app's data.
 
-The files in art/ are the source of the accompaniment and of the full
-arrangement Santa Clause plays. Jingle Bells' 32-note lead and bass are read
-from its MIDI too; the other three keep their checked-in transcriptions,
-matched against their MIDI as before.
+Every carol arrives the same way now: a printed-score PDF is read by homr
+into art/<song>.musicxml (the committed source of truth, provenance in
+art/OMR.md), rendered onto the app's grid by tools/musicxml_to_midi.py
+into art/<song>.mid, and this tool turns the MIDI into the headers. The
+game's 32-note lead and bass are the score's own notes (origin "score");
+no hand-keyed transcriptions remain.
 
 Outputs song_data.h, chord_data.h, arrangement_data.h and readable copies in
 songs/*.txt. Run --check to verify every output is current.
@@ -31,11 +33,11 @@ MAX_CHORD = 5
 MAX_ARR = 600
 ORDER = [
     ("jingle-bells", "jingle-bells.mid", "score"),
-    ("deck-the-halls", "deck-the-halls.mid", "text"),
-    ("merrily-on-high", "ding-dong-merrily-on-high.mid", "text"),
-    ("o-christmas-tree", "o-christmas-tree.mid", "text"),
+    ("deck-the-halls", "deck-the-halls.mid", "score"),
+    ("carol-of-the-bells", "carol-of-the-bells.mid", "score"),
+    ("o-christmas-tree", "o-christmas-tree.mid", "score"),
 ]
-NAMES = ["JINGLE BELLS", "DECK THE HALLS", "MERRILY ON HIGH", "O CHRISTMAS TREE"]
+NAMES = ["JINGLE BELLS", "DECK THE HALLS", "CAROL OF BELLS", "O CHRISTMAS TREE"]
 
 
 def midi_notes(path):
@@ -113,8 +115,9 @@ def build():
                 low = [n for n in ns if n[0] <= tick and n[2] <= 52]
                 bass.append((low[-1][2], 4) if low else (48, 4))
         elif origin == "score":
-            # the whole song is the MIDI: the game's 32-note lead is simply
-            # its first 32 onsets, top note of any chord, as the score wrote
+            # the whole song is the MIDI: the game's 32-note lead is its
+            # first 32 onsets (top note of any chord) and the demo's bass
+            # the lowest note sounding at each of them -- all as written
             lead_events = []
             for tick in sorted(groups):
                 lead_events.append(max(groups[tick], key=lambda n: n[2]))
@@ -124,7 +127,10 @@ def build():
                 raise ValueError(f"{midi}: only {len(lead_events)} score notes")
             lead = [(n[2], eighths(n[1])) for n in lead_events]
             lead_ticks = [n[0] for n in lead_events]
-            _, bass = read_text(name)      # the eight stride notes stay as tuned
+            bass = []
+            for tick in lead_ticks[:8]:
+                low = [n for n in ns if n[0] <= tick and n[2] <= 52]
+                bass.append((low[-1][2], 4) if low else (48, 4))
         else:
             lead, bass = read_text(name)
             lead_ticks = []
@@ -152,6 +158,11 @@ def build():
         # the entire arrangement: delta sixteenths from the previous event —
         # the grid is sixteenths so dots and eighths survive the conversion
         lead_at = set(lead_ticks)
+        if origin == "score":
+            # a beginner score's melody is its top voice at every onset, not
+            # just the 32 the game teaches: those notes are the LEAD for the
+            # mix (vmix 0.75); everything else accompanies (0.42, bass 0.55)
+            melody = {tick: max(n[2] for n in g) for tick, g in groups.items()}
         at, arr_p, arr_len, arr_vel, arr_voice = [], [], [], [], []
         prev = 0
         for n in ns[:MAX_ARR]:
@@ -162,8 +173,12 @@ def build():
             arr_len.append(max(1, (n[1] + GRID // 2) // GRID))
             arr_vel.append(n[3])
             tick, _, pitch, vel = n
-            arr_voice.append(0 if tick in lead_at and vel >= 67 and pitch >= 62
-                             else 2 if pitch <= 52 else 1)
+            if origin == "score":
+                arr_voice.append(0 if melody.get(tick) == pitch and pitch > 52
+                                 else 2 if pitch <= 52 else 1)
+            else:
+                arr_voice.append(0 if tick in lead_at and vel >= 67 and pitch >= 62
+                                 else 2 if pitch <= 52 else 1)
         data.append(dict(notes=[p for p, _ in lead], dur=[d for _, d in lead], bass=bass,
                          cn=cn, cp=cp, cv=cv, cl=cl, e=e_ms,
                          an=len(at), at=at, ap=arr_p, al=arr_len, av=arr_vel, aw=arr_voice))

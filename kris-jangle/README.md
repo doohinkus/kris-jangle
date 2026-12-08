@@ -21,21 +21,24 @@ firs on the ridge stepping aside so the ink reads, a miss in deep crimson —
 on by default. With the staff on, the note modal stays hidden: the staff
 writes the notes instead.
 
-Four carols: Jingle Bells, Deck the Halls, Ding Dong Merrily on High,
+Four carols: Jingle Bells, Deck the Halls, Carol of the Bells,
 and O Christmas Tree. Pick one in the SONG box on the HOME screen
 (turn SELECT); Deck the Halls by default. Replay is on piano or the
 selected sound. Three misses → Grump Mode; the third Grump visit in one
 song → Satan Mode, where the level plays backwards and you replay it
 backwards; finish level 11 and PLAY offers the next song.
 
-On the screens where the game waits for you, a quiet, original arrangement
-of Silent Night plays softly in the background instead of a pad: piano melody
-and chords, a plucked synth bass and light percussion. Each 20-second pass
-fades in over 2 seconds, fades out at its end and rests for 4 seconds before
-beginning again. It stops for the demo, your turn and the success phrases.
-Edit `tracks/silent-night.txt` (including the fade and pause headers) and
-re-run `tools/gen_bed.py` to change the tune; no audio clip or flash layout
-changes are needed.
+On the screens where the game waits for you, a quiet arrangement of Silent
+Night plays softly in the background instead of a pad: piano melody and
+chords, a plucked synth bass and light percussion. Its tune and bass are the
+printed score's own — `art/silent-night.musicxml`, read by homr, with the
+first eight bars (one full period) as the loop. Each 20-second pass fades in
+over 2 seconds, fades out at its end and rests for 4 seconds before beginning
+again. It stops for the demo, your turn and the success phrases.
+`tools/score_to_bed.py` prints the tune and bass lines from the score; edit
+`tracks/silent-night.txt` (its chords, percussion and fade/pause headers)
+and re-run `tools/gen_bed.py`; no audio clip or flash layout changes are
+needed.
 
 **Santa Clause** on the HOME screen (press SEQ) plays the four carols' full
 MIDI arrangements: every note of the melody, all the accompanying notes and
@@ -58,15 +61,18 @@ full arrangements, on a **sixteenth-note grid** so dots and eighths survive).
 `songs/*.txt` are generated, readable copies: a 32-note `NOTE:STEPS` lead line
 for gameplay, a bass line and an `arr` line of packed MIDI events. Run
 `python3 tools/midi_to_song.py` after changing a MIDI (`--check` verifies all
-the outputs). Jingle Bells comes from a printed score: `homr` reads
-`Jingle_Bells_C_Major.pdf` into `art/jingle-bells.musicxml` (the committed
-source of truth), `tools/musicxml_to_midi.py` renders it to
-`art/jingle-bells.mid` — notation of Pierpont's public-domain melody. The old
-`art/jingle-bells-keyboard.mid` was a mislabelled Coventry Carol with a
-third-party copyright, removed. `tools/fidelity.py` proves each carol plays
-the tune it is named after: for a carol with a MusicXML, **every note of the
-score, whole** (pitch, onset and duration on the device's own grid); melody
-by melody for the rest, from the audio.
+the outputs). All four carols come from printed scores the same way:
+`homr` reads a beginner-edition PDF into `art/<song>.musicxml` (the committed
+source of truth; provenance in `art/OMR.md`), and
+`tools/musicxml_to_midi.py` renders it to `art/<song>.mid` — plain notation
+of public-domain melodies. The old `art/jingle-bells-keyboard.mid` was a
+mislabelled Coventry Carol with a third-party copyright, removed; slot 2
+held a hand-matched Ding Dong Merrily on High MIDI until the user chose
+Carol of the Bells to replace it. `tools/fidelity.py` proves each carol plays
+the tune it is named after: **every note of the score, whole** (pitch, onset
+and duration on the device's own grid, all four songs), with each score's
+melody line as a sub-report. `art/OMR.md` records where every score reading
+came from. The suite runs it as `kris-fidelity --strict`.
 
 **To hear an edit, no firmware rebuild:** `python3 tools/audition.py
 songs/deck-the-halls.txt --knobs 7,7,7` plays the generated arrangement through
@@ -142,11 +148,14 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tests/knob_upgrade.txt` | A CCR5 save keeps its scores and settings while its 0–3 knob levels spread onto 1–10 (`tests/mk_ccr5_image.py` makes the flash image) |
 | `tests/screens.txt` | The manual's screenshots |
 | `tests/scan.txt` | The badge screen: LFO shows the QR, the code is the one for the carol and the level, PLAY goes back |
-| `tests/song.txt` | The whole song, and the badge at its end: the celebration, then the QR of the song, then the next song (`tests/mk_song_script.py` makes the script from the notes in `app.c`) |
+| `tests/song.txt` | The whole song, and the badge at its end: the celebration, then the QR of the song, then the next song (`tests/mk_song_script.py` makes the script from the generated notes in `song_data.h`) |
 | `tests/badge_test.mjs` | The badge page's checks: the codes a carol and a level, the page's numbers, the art the page draws, the offline cache |
-| `tracks/silent-night.txt` | The background carol: an original, quiet arrangement of the public-domain tune — tune, bass, chords and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
+| `tracks/silent-night.txt` | The background carol: tune and bass as the printed score wrote them (see `tools/score_to_bed.py`), with this arrangement's chord qualities and a light kick/shaker pattern, all as text (`NOTE:STEPS`, in 3/4) |
 | `bed_data.h` | The generated track: note, chord and percussion arrays made from the text above |
 | `tools/gen_bed.py` | Compiles the text track into `bed_data.h`; `--check` says if the header is stale |
+| `tools/score_to_bed.py` | Prints the bed's tune and bass lines from `art/silent-night.musicxml`, so the score stays their source of truth |
+| `tools/musicxml_to_midi.py` | Renders a MusicXML score reading onto the app's grid: chords, ties, voices whole, one transposition into the playable window, format 1 at tpqn 256 (stdlib only) |
+| `tools/fidelity.py` | Proves each record plays its score, every note whole (`--strict` in the suite, `kris-fidelity`); the melody line as a sub-report, `--audio` asks the sound itself |
 | `tests/arrangement.txt` | A SysEx frame loads the first 39 events of a full MIDI arrangement into a carol slot in RAM and the record plays them, nothing else |
 | `tests/sty_test.py` | The style reader, proven on a style it writes: 16 steps, tempo, the swing it recovers, the backbeat, the CASM remap of a bass channel |
 | `songs/*.txt` | Generated, readable copies: 32 lead notes with lengths in eighths, a bass line and an `arr` line of packed MIDI events |
@@ -166,7 +175,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `art/gen_page_art.py` | The badge page's art: the card cut out of the reference drawing, the pixel headings, the paper ornaments, the sky's stars and the icons |
 | `art/reference-badge.jpeg` | The badge page's reference drawing: the mock the page was designed from. `art/gen_page_art.py` cuts the ice card out of it (the sky flooded away, the paper flattened, the mock's own text and characters erased, the green `SAVED` seal kept) |
 | `art/png2c.py` | The converter: the PNGs (and the hand-drawn ones) into `sprite_data.h` |
-| `art/*.mid` | The source arrangements; `jingle-bells.mid` is rendered from `art/jingle-bells.musicxml` (homr's reading of a printed score of the public-domain melody) by `tools/musicxml_to_midi.py` |
+| `art/*.mid` | Rendered from `art/*.musicxml` (homr's readings of printed scores of the public-domain melodies) by `tools/musicxml_to_midi.py`; the `.musicxml` files are the source of truth |
 | `art/frosty_melt1.png`, `art/frosty_melt2.png` | Frosty's two melting poses: the first miss and the second, traced pixel by pixel from the reference sheet in Aseprite (`art/frosty-melt1.aseprite`, `art/frosty-melt2.aseprite`), in the same palette as his standing pose |
 | `docs/MANUAL.md` | The manual |
 | `site/landing.md` | The site's front page |

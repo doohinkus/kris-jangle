@@ -9,7 +9,7 @@ voice slot used, and the note that slot displaced (if any). This is the runtime
 half of the Step-1 harness; check_arrays.py is the static half.
 
     python3 tools/trace_arrangement.py songs/jingle-bells.txt
-    python3 tools/trace_arrangement.py songs/merrily-on-high.txt --ms 8000
+    python3 tools/trace_arrangement.py songs/carol-of-the-bells.txt --ms 8000
     python3 tools/trace_arrangement.py songs/deck-the-halls.txt --check
 
 The trace is written as CSV to build/tests/arrangement/<song>.csv, and the

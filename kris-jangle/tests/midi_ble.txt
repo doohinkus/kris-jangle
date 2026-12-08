@@ -3,13 +3,13 @@
 # turns, exactly as the keys do.
 #   kris-jangle/build/host/kris-jangle_host kris-jangle/tests/midi_ble.txt kris-jangle/build/host
 # The host's Bluetooth stand-in is ready a second after boot; "ble connect" is
-# a computer that connects to the FM-1, and "midi BLE 90 40 64" is the note-on
-# it sends (MIDI 64, the note key 11 plays).
+# a computer that connects to the FM-1, and "midi BLE 90 37 64" is the note-on
+# it sends (MIDI 55, the note key 2 plays).
 wait 800
 expect state 0
 expect carol 1
 expect midi_mode 0              # MIDI OUT: the keys send notes, none come in
-# Jingle Bells: level 1 is three times MIDI 64 (key 11)
+# Jingle Bells: level 1 is 55, 64, 62 (keys 2, 11, 9)
 turn SELECT -1
 wait 60
 expect carol 0
@@ -30,16 +30,16 @@ tap PLAY
 wait 3640
 expect state 2
 # the note that came in over Bluetooth plays...
-midi BLE 90 40 64
+midi BLE 90 37 64
 wait 60
-expect note 64
+expect note 55
 expect ble_notes 1
-expect ble_held 2048            # key 11 (1 << 11)
+expect ble_held 4               # key 2 (1 << 2)
 expect score 100
 expect misses 0
 expect staff_n 1
 # ...and its note-off releases it
-midi BLE 80 40 00
+midi BLE 80 37 00
 wait 60
 expect note -1
 expect ble_held 0

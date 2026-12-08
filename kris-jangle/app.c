@@ -261,7 +261,7 @@ static void midi_note_off_usb(int32_t note)
 #define CAROLS SONG_NOTES
 #define EIGHTH_MS 180u      /* one eighth note in the demo (quarter = 360 ms) */
 #define PHRASE_GAP_MS 200u  /* breath after every 4-note phrase */
-static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS", "MERRILY ON HIGH", "O CHRISTMAS TREE"};
+static const char *const CAROL_NAME[NCAROLS] = {"JINGLE BELLS", "DECK THE HALLS", "CAROL OF BELLS", "O CHRISTMAS TREE"};  /* CAROL OF BELLS: FONT_XS is 6px/char; 132 + "CAROL OF THE BELLS" would run past the song box (see the SELECT list draw) */
 
 /* ------------------------------------------------------------------ voice --- */
 /* TIM_PAD and TIM_BACKBELL back the demo; TIM_BASS, TIM_KICK and TIM_SHAKER
