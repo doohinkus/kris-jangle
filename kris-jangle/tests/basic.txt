@@ -51,7 +51,7 @@ expect carol 0
 tap PLAY
 wait 700
 expect state 1
-expect chord_total 25                    # the scores' notes that sound WITH a melody onset, generated into chord_data.h (the beginner prints accompany sparsely)
+expect chord_total 27                    # the scores' notes that sound WITH a melody onset, generated into chord_data.h (the beginner prints accompany sparsely)
 expect backing_on 0                      # Jingle Bells' reading is melody alone: nothing behind the demo
 wait 2300
 expect state 2

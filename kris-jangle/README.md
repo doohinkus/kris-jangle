@@ -47,7 +47,9 @@ needed.
 **Santa Clause** on the HOME screen (press SEQ) plays the four carols' full
 MIDI arrangements: every note of the melody, all the accompanying notes and
 the bass, at their real ticks, lengths and velocities. The game's levels still
-use their 32-note lead lines, so scores and saved progress keep their meaning.
+use their 32-note lead lines (Carol of the Bells plays its bell cell twice,
+then the climbing bars and the high bells -- not twelve repetitions of the
+same four notes), so scores and saved progress keep their meaning.
 PRESET chooses a carol, PLAY starts or stops it, and K1/K2/K3 wear it like a
 record. Each knob has levels 0 to 10: 0 is no effect at all and 10 is the
 strongest, and they clamp at the ends. K1 sweeps smoothly from a warm low-pass,

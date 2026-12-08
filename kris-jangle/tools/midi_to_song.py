@@ -43,6 +43,13 @@ NAMES = ["JINGLE BELLS", "DECK THE HALLS", "CAROL OF BELLS", "O CHRISTMAS TREE"]
 # jingle all-"); the other three are their hooks from bar 1. Eighths from
 # the start, into the melody's onsets.
 CLEAR_START = {"jingle-bells": 128}
+# The game's 32-note lead may skip score repetitions: per carol, the
+# eighth-note windows its lead draws onsets from (open-ended last). Carol
+# of the Bells is one cell twelve times before the tune moves -- the game
+# keeps two statements, then jumps to the climbing bars 13-16 and the
+# high bells from 17; 32 notes land inside bar 18. The record is always
+# the whole score.
+LEAD_WINDOWS = {"carol-of-the-bells": [(0, 12), (72, None)]}
 CLEAR_LEN = 8
 
 
@@ -121,11 +128,16 @@ def build():
                 low = [n for n in ns if n[0] <= tick and n[2] <= 52]
                 bass.append((low[-1][2], 4) if low else (48, 4))
         elif origin == "score":
-            # the whole song is the MIDI: the game's 32-note lead is its
-            # first 32 onsets (top note of any chord) and the demo's bass
-            # the lowest note sounding at each of them -- all as written
+            # the game's 32-note lead: the score's top voice at each onset,
+            # drawn from LEAD_WINDOWS (default the whole song) so a score
+            # built on a repeated cell can send the player to its moving
+            # parts; the demo's bass is the lowest note sounding with each
             lead_events = []
+            wins = LEAD_WINDOWS.get(name, [(0, None)])
             for tick in sorted(groups):
+                e = tick // STEP
+                if not any(a <= e and (b is None or e < b) for a, b in wins):
+                    continue
                 lead_events.append(max(groups[tick], key=lambda n: n[2]))
                 if len(lead_events) == 32:
                     break
