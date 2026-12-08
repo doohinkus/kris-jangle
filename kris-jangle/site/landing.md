@@ -21,7 +21,7 @@ crimson — on by default (SELECT on the sound page turns it off). It speaks
 to a screen reader,
 keeps your best scores, and runs in the browser emulator before you flash it.
 
-![Kris Jangle title](manual/img/screen-title.png?v=0.16.2 "Kris Jangle on the FM-1's screen")
+![Kris Jangle title](manual/img/screen-title.png?v=0.17.0 "Kris Jangle on the FM-1's screen")
 
 This is version {{VERSION}}. You install it at your own risk, and the installer can put M-VAVE's own firmware back.
 

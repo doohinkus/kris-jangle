@@ -54,9 +54,9 @@ The game plays in a winter dusk: a deep blue sky fading to a warm peach at
 the horizon, the first stars out in the dark, firs of different sizes on the
 ridge and the snow below. The boot splash shows the frosted name over it:
 
-![The boot splash](img/splash.png?v=0.16.2 "The boot splash")
+![The boot splash](img/splash.png?v=0.17.0 "The boot splash")
 
-![Kris Jangle title screen](img/screen-title.png?v=0.16.2 "The title screen")
+![Kris Jangle title screen](img/screen-title.png?v=0.17.0 "The title screen")
 
 | Screen | What it shows |
 | --- | --- |
@@ -73,9 +73,9 @@ ridge and the snow below. The boot splash shows the frosted name over it:
 
 With the staff on, it draws under the boxes on the game screens:
 
-![The staff writing the notes](img/screen-staff-listen.png?v=0.16.2 "The staff writing the demo's notes")
+![The staff writing the notes](img/screen-staff-listen.png?v=0.17.0 "The staff writing the demo's notes")
 
-![The staff on the level-clear screen](img/screen-staff-clear.png?v=0.16.2 "The staff under the LEVEL CLEAR box")
+![The staff on the level-clear screen](img/screen-staff-clear.png?v=0.17.0 "The staff under the LEVEL CLEAR box")
 
 ---
 
