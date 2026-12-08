@@ -54,14 +54,19 @@ beat.
 
 `tools/midi_to_song.py` reads the four `.MID` files in `art/` and generates
 `chord_data.h` (every note at each lead onset) and `arrangement_data.h` (the
-full 474/526/338/232-note arrangements). `songs/*.txt` are generated, readable
-copies: a 32-note `NOTE:STEPS` lead line for gameplay, a bass line and an `arr`
-line of packed MIDI events. Run `python3 tools/midi_to_song.py` after changing
-a MIDI (`--check` verifies all the outputs). Jingle Bells is composed by
-`tools/gen_jingle_midi.py` from Pierpont's public-domain melody; the old
+full arrangements, on a **sixteenth-note grid** so dots and eighths survive).
+`songs/*.txt` are generated, readable copies: a 32-note `NOTE:STEPS` lead line
+for gameplay, a bass line and an `arr` line of packed MIDI events. Run
+`python3 tools/midi_to_song.py` after changing a MIDI (`--check` verifies all
+the outputs). Jingle Bells comes from a printed score: `homr` reads
+`Jingle_Bells_C_Major.pdf` into `art/jingle-bells.musicxml` (the committed
+source of truth), `tools/musicxml_to_midi.py` renders it to
+`art/jingle-bells.mid` — notation of Pierpont's public-domain melody. The old
 `art/jingle-bells-keyboard.mid` was a mislabelled Coventry Carol with a
 third-party copyright, removed. `tools/fidelity.py` proves each carol plays
-the tune it is named after: melody by melody, from the audio.
+the tune it is named after: for a carol with a MusicXML, **every note of the
+score, whole** (pitch, onset and duration on the device's own grid); melody
+by melody for the rest, from the audio.
 
 **To hear an edit, no firmware rebuild:** `python3 tools/audition.py
 songs/deck-the-halls.txt --knobs 7,7,7` plays the generated arrangement through
@@ -161,7 +166,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `art/gen_page_art.py` | The badge page's art: the card cut out of the reference drawing, the pixel headings, the paper ornaments, the sky's stars and the icons |
 | `art/reference-badge.jpeg` | The badge page's reference drawing: the mock the page was designed from. `art/gen_page_art.py` cuts the ice card out of it (the sky flooded away, the paper flattened, the mock's own text and characters erased, the green `SAVED` seal kept) |
 | `art/png2c.py` | The converter: the PNGs (and the hand-drawn ones) into `sprite_data.h` |
-| `art/*.mid` | The source arrangements; `jingle-bells.mid` is composed by `tools/gen_jingle_midi.py` from the public-domain melody |
+| `art/*.mid` | The source arrangements; `jingle-bells.mid` is rendered from `art/jingle-bells.musicxml` (homr's reading of a printed score of the public-domain melody) by `tools/musicxml_to_midi.py` |
 | `art/frosty_melt1.png`, `art/frosty_melt2.png` | Frosty's two melting poses: the first miss and the second, traced pixel by pixel from the reference sheet in Aseprite (`art/frosty-melt1.aseprite`, `art/frosty-melt2.aseprite`), in the same palette as his standing pose |
 | `docs/MANUAL.md` | The manual |
 | `site/landing.md` | The site's front page |

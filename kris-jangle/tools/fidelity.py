@@ -3,12 +3,17 @@
 # Copyright (C) 2026 Charles Vestal
 """Prove each record plays the tune it is named after.
 
-Each carol's arrangement data is searched for a reference melody written
-from traditional public-domain scores (ABC sources named beside each ref).
-The search is transposition-, octave- and offset-tolerant, so it answers
-the only question the slot labels can't be trusted on: is this tune
-actually in this record? The bug that hid here for months -- a Jingle
-Bells file whose music was The Coventry Carol -- scores near zero.
+Two tiers. A carol with a committed `art/<song>.musicxml` (the score it
+came from) gets the **v2 whole-score check**: every note of the score --
+exact pitch, onset within a sixteenth, duration within a sixteenth --
+against the device data, with no transposition, octave or offset search,
+because the same honest pipeline produced both sides. The other carols get
+the melody search: a reference melody written from traditional
+public-domain scores (ABC sources named beside each ref), matched by note
+onsets, tolerant of transposition/octave/offset -- it answers the question
+the slot labels can't be trusted on: is this tune actually in this record?
+The bug that hid here for months -- a Jingle Bells file whose music was The
+Coventry Carol -- scores near zero either way.
 
     python3 tools/fidelity.py              # all four, data
     python3 tools/fidelity.py --audio      # also render and measure the sound
