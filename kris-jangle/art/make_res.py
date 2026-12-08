@@ -24,16 +24,26 @@ Each clip is downmixed to mono, leading/trailing silence (below a small
 threshold) is trimmed with a short pad, downsampled to its rate below
 (22050 Hz by averaging; voice and effects at 11025 Hz, which are still
 intelligible and keep the whole payload inside the resource region:
-app.h's APP_RES_SECTORS * 4096 - 32), peak-normalised and stored as
-unsigned 8-bit samples.
+app.h's APP_RES_SECTORS * 4096 - 32), peak-normalised and stored at the
+clip's own width: unsigned 8-bit linear by default, with first-order noise
+shaping to push the quantisation hiss where the low-pass and the ear both
+care less; or signed 16-bit linear for clips where even the shaped 8-bit
+floor is audible -- the piano's decay tail measured ~42 dB down at 8-bit,
+mild static riding on every held note, and at 16-bit its noise is just the
+source recording's own again.
 Payload layout (little-endian):
 
     u32 magic "CSND" (0x444E5343)
-    u32 version (1)
+    u32 version (2)
     u32 count (clips)
     u32 reserved (0)
-    per clip: u16 id, u16 rate (Hz), u32 offset, u32 samples   (12 bytes)
+    per clip: u16 id, u16 rate (Hz), u16 width (8 or 16), u16 reserved,
+              u32 offset, u32 samples     (16 bytes; samples counts samples,
+                                           whatever the width)
     clip data, back to back from the first offset
+
+(version 1 was the same with 12-byte entries -- id/rate/offset/samples --
+and 8-bit data only; the app reads both.)
 
 The app (app.c) validates this and plays clips by id; if the resource
 region is missing or does not match, it plays without them.
@@ -47,17 +57,21 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent  # carol-courier/
 DST = ROOT / "art" / "carol_res.bin"
 TRIM = 400        # |sample| below this (of 32767) counts as silence
 
-CLIPS = [(1, "santa-intro.wav", 8820), (2, "grump-jeer.wav", 8820),
-         (3, "reward-jingle.wav", 11025), (4, "grump-lose.wav", 8820),
-         (5, "piano-c4.wav", 44100), (6, "flute-c5.wav", 22050),
-         (7, "sax-a3.wav", 22050)]  # id, source, output rate
+CLIPS = [(1, "santa-intro.wav", 8820, 8), (2, "grump-jeer.wav", 8820, 8),
+         (3, "reward-jingle.wav", 11025, 8), (4, "grump-lose.wav", 8820, 8),
+         (5, "piano-c4.wav", 44100, 16), (6, "flute-c5.wav", 22050, 8),
+         (7, "sax-a3.wav", 22050, 8)]  # id, source, output rate, sample width
 # 8-bit linear costs about 60 KB against the speech clips (11025 -> 8820 Hz,
 # still intelligible) to pay for the piano at full 44.1 kHz: its 22050 version
 # had an 11 kHz ceiling, which is what made the carols' top octave sound
-# buried. The instrument clips ride that trade.
+# buried. The instrument clips ride that trade. The piano goes 16-bit: its
+# long decay lives 30-40 dB under the strike, where even shaped 8-bit noise
+# rides the note as mild static -- measured tail floor ~42 dBFS before, the
+# source's own floor now -- and its +25.7 KB fits the resource region's
+# spare sectors. Speech and the winds stay 8-bit, where the shaping works.
 
 
-def convert(src, out_rate):
+def convert(src, out_rate, width):
     pad = 1102 * out_rate // 22050       # ~50 ms of silence kept at each end
     w = wave.open(str(ROOT / "art" / src))
     in_rate = w.getframerate()
@@ -109,6 +123,16 @@ def convert(src, out_rate):
     down = [sum(mono[i:i + factor]) / len(mono[i:i + factor])
             for i in range(0, len(mono), factor)]
     peak = max(abs(v) for v in down) or 1.0
+    if width == 16:
+        # signed 16-bit at the very same relative level (120/127 of scale):
+        # no shaping -- the 16-bit floor is the recording's own, far below
+        # anything audible through the player
+        gain = 32767.0 * (120.0 / 127.0) / peak
+        out16 = []
+        for v in down:
+            out16.append(max(-32768, min(32767, int(round(v * gain)))))
+        z = b"\x00\x00"
+        return (z * pad) + struct.pack("<%dh" % len(out16), *out16) + (z * pad)
     gain = 120.0 / peak
     # First-order noise shaping: the quantisation error is fed back against the
     # next sample, pushing the 8-bit hiss up where the player's low-pass and the
@@ -124,17 +148,19 @@ def convert(src, out_rate):
 
 
 blobs = []
-for clip_id, src, rate in CLIPS:
-    data = convert(src, rate)
-    blobs.append((clip_id, rate, data))
-    print(f"{src} -> clip {clip_id}: {len(data)} samples at {rate} Hz "
-          f"({len(data) / rate:.2f} s)")
+for clip_id, src, rate, width in CLIPS:
+    data = convert(src, rate, width)
+    blobs.append((clip_id, rate, width, data))
+    print(f"{src} -> clip {clip_id}: {len(data) // (width // 8)} samples "
+          f"at {rate} Hz, {width}-bit ({len(data) / (width // 8) / rate:.2f} s)")
 
-header = struct.pack("<4I", 0x444E5343, 1, len(blobs), 0)
+header = struct.pack("<4I", 0x444E5343, 2, len(blobs), 0)
 entries = b""
 body = b""
-for clip_id, rate, data in blobs:
-    entries += struct.pack("<HHII", clip_id, rate, len(header) + 12 * len(blobs) + len(body), len(data))
+for clip_id, rate, width, data in blobs:
+    entries += struct.pack("<HHHHII", clip_id, rate, width, 0,
+                           len(header) + 16 * len(blobs) + len(body),
+                           len(data) // (width // 8))
     body += data
 DST.write_bytes(header + entries + body)
 print(f"payload {len(header) + len(entries) + len(body)} B -> {DST.name}")

@@ -256,7 +256,12 @@ def contour_match(ev, ref):
 def render(name, slot, ms):
     OUT.mkdir(parents=True, exist_ok=True)
     wav = OUT / (name + ".wav")
-    steps = ["wait 800", "tap SEQ", "wait 60"]
+    # the record rides the ALGO tempo now; pin it to 1x (the written tempo,
+    # which audio_check's onset math assumes): fresh settings start at 1.5x
+    # and the cycle is 1x -> 1.25x -> 1.5x, so one forward turn lands on 1x.
+    steps = ["wait 800", "tap EDIT", "wait 60",
+             "turn ALGO 1", "wait 40",
+             "expect tempo 0", "tap PLAY", "wait 60", "tap SEQ", "wait 60"]
     for _ in range(slot - 1):
         steps += ["turn PRESET 1", "wait 40"]
     steps += ["tap PLAY", f"wav {wav.name}", f"wait {ms}", "wavstop", "tap PLAY"]

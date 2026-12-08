@@ -92,12 +92,14 @@ expect combo 3
 expect perfect 1
 expect new_best 1
 expect ambient 1
-# the level clear is the confetti and the carol's own first eight notes, on
-# piano with their chords: no clip, and Santa's jingle is for the song's end
+# the level clear is the confetti and the carol's HOOK -- Jingle Bells'
+# "jingle all the way" refrain, 20 eighths of it, ~2.4 s at 1.5x -- on
+# piano with the score's few notes under it; Santa's jingle is for the
+# song's end
 expect snd 0
 expect clear_note 0
 shot result.png
-wait 1800
+wait 2800
 expect clear_note 8
 # level 2: the same 3 notes plus the next 3 (60,55,55)
 tap PLAY

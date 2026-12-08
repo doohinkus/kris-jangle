@@ -26,7 +26,10 @@ and O Christmas Tree. Pick one in the SONG box on the HOME screen
 (turn SELECT); Deck the Halls by default. Replay is on piano or the
 selected sound. Three misses → Grump Mode; the third Grump visit in one
 song → Satan Mode, where the level plays backwards and you replay it
-backwards; finish level 11 and PLAY offers the next song.
+backwards; finish level 11 and PLAY offers the next song. Clearing a level
+celebrates with the carol's own hook — Jingle Bells' "jingle bells, jingle
+bells, jingle all the way", Deck's "fa la la" run — the score's eight notes,
+in its rhythm, on piano, at the ALGO tempo.
 
 On the screens where the game waits for you, a quiet arrangement of Silent
 Night plays softly in the background instead of a pad: piano melody and
@@ -51,8 +54,9 @@ through a resonant middle, to a thin high-pass; K2 adds slow tape wow with
 flutter, bending the pitch of the sampled notes themselves; K3 adds hiss and
 crackle. While the song plays the same knobs wear the picture too: K1
 softens or thins it, K2 bends the scanlines and K3 snows on it, as on an old
-television. SAVE keeps each carol's knobs. Tempo follows the global ALGO
-setting (1x/1.25x/1.5x), shown on the screen. Santa and Frosty move to the
+television. SAVE keeps each carol's knobs. The record rides the ALGO tempo
+the EDIT page sets (1x is the carol's written tempo, 1.25x/1.5x ride it up),
+shown on both screens. Santa and Frosty move to the
 beat.
 
 `tools/midi_to_song.py` reads the four `.MID` files in `art/` and generates

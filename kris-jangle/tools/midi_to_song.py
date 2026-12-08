@@ -38,6 +38,12 @@ ORDER = [
     ("o-christmas-tree", "o-christmas-tree.mid", "score"),
 ]
 NAMES = ["JINGLE BELLS", "DECK THE HALLS", "CAROL OF BELLS", "O CHRISTMAS TREE"]
+# The LEVEL CLEAR flourish is each carol's own hook, as the score wrote it:
+# Jingle Bells' refrain starts at bar 17 ("jingle bells, jingle bells,
+# jingle all-"), Deck's "fa la la" run at bar 9; the other two prints are
+# their hook from bar 1. Eighths from the start, into the melody's onsets.
+CLEAR_START = {"jingle-bells": 128, "deck-the-halls": 64}
+CLEAR_LEN = 8
 
 
 def midi_notes(path):
@@ -155,6 +161,21 @@ def build():
                 table.append([n[field] for n in others] + [0] * (MAX_CHORD - len(others)))
             cl.append([eighths(n[1]) for n in others] + [0] * (MAX_CHORD - len(others)))
 
+        # the LEVEL CLEAR flourish: this carol's hook -- CLEAR_START eighths
+        # in, the melody's next 8 onsets with their written lengths and the
+        # two loudest notes that sound with each
+        hook = [t for t in sorted(groups) if t >= CLEAR_START.get(name, 0) * STEP][:CLEAR_LEN]
+        if len(hook) < CLEAR_LEN:
+            raise ValueError(f"{midi}: only {len(hook)} onsets for the clear phrase")
+        cl_p, cl_l, cl_n, cl_c = [], [], [], []
+        for t in hook:
+            top = max(groups[t], key=lambda n: n[2])
+            cl_p.append(top[2])
+            cl_l.append(eighths(top[1]))
+            others = sorted([n for n in groups[t] if n[2] != top[2]], key=lambda n: -n[2])[:2]
+            cl_n.append(len(others))
+            cl_c.append([n[2] for n in others] + [0] * (2 - len(others)))
+
         # the entire arrangement: delta sixteenths from the previous event —
         # the grid is sixteenths so dots and eighths survive the conversion
         lead_at = set(lead_ticks)
@@ -181,6 +202,7 @@ def build():
                                  else 2 if pitch <= 52 else 1)
         data.append(dict(notes=[p for p, _ in lead], dur=[d for _, d in lead], bass=bass,
                          cn=cn, cp=cp, cv=cv, cl=cl, e=e_ms,
+                         hp=cl_p, hl=cl_l, hn=cl_n, hc=cl_c,
                          an=len(at), at=at, ap=arr_p, al=arr_len, av=arr_vel, aw=arr_voice))
         arr_hex = " ".join(f"{t:02X}{p:02X}{l:02X}{v:02X}{w}" for t, p, l, v, w in
                            zip(at, arr_p, arr_len, arr_vel, arr_voice))
@@ -189,6 +211,7 @@ def build():
             f"name {NAMES[ci]}",
             "notes " + " ".join(f"{p}:{d}" for p, d in lead),
             "bass " + " ".join(f"{p}:{d}" for p, d in bass),
+            "clear " + " ".join(f"{p}:{d}" for p, d in zip(cl_p, cl_l)),
             "arr " + arr_hex,
         ]) + "\n")
 
@@ -208,7 +231,15 @@ def build():
                      "static const uint8_t SONG_DUR[SONG_N][SONG_LEN] = {",
                      ",\n".join("    {" + ", ".join(str(v) for v in d["dur"]) + "}" for d in data) + "};",
                      "static const uint8_t SONG_BASS[SONG_N][SONG_BASS_N][2] = {",
-                     ",\n".join("    {" + ", ".join(f"{{{p}, {nn}}}" for p, nn in d["bass"]) + "}" for d in data) + "};"])
+                     ",\n".join("    {" + ", ".join(f"{{{p}, {nn}}}" for p, nn in d["bass"]) + "}" for d in data) + "};",
+                     "static const uint8_t SONG_CLEAR_P[SONG_N][8] = {",
+                     ",\n".join("    {" + ", ".join(str(v) for v in d["hp"]) + "}" for d in data) + "};",
+                     "static const uint8_t SONG_CLEAR_L[SONG_N][8] = {",
+                     ",\n".join("    {" + ", ".join(str(v) for v in d["hl"]) + "}" for d in data) + "};",
+                     "static const uint8_t SONG_CLEAR_N[SONG_N][8] = {",
+                     ",\n".join("    {" + ", ".join(str(v) for v in d["hn"]) + "}" for d in data) + "};",
+                     "static const uint8_t SONG_CLEAR_C[SONG_N][8][2] = {",
+                     ",\n".join("    {" + ", ".join(f"{{{c[0]}, {c[1]}}}" for c in d["hc"]) + "}" for d in data) + "};"])
     chord = header(["#define CHORD_NCAROLS 4u", "#define CHORD_NSONG 32u", f"#define CHORD_MAX {MAX_CHORD}u", "",
                     "static const uint8_t CHORD_N[CHORD_NCAROLS][CHORD_NSONG] = {",
                     ",\n".join("    {" + ", ".join(str(v) for v in d["cn"]) + "}" for d in data) + "};",

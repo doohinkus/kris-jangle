@@ -59,3 +59,36 @@ wait 1200
 expect state 1
 wait 800
 expect state 2
+# Santa Clause rides the same tempo: the same 4 s window into the Deck the
+# Halls record reaches event 15 at 1x...
+tap HOME
+wait 100
+expect state 0
+turn SELECT 1
+wait 60
+expect carol 1
+tap SEQ
+wait 200
+tap PLAY
+wait 4000
+expect arr_idx 15
+tap PLAY
+wait 100
+# ...and event 22 at 1.5x (back to the default):
+tap HOME
+wait 100
+tap EDIT
+wait 60
+turn ALGO 1
+wait 60
+turn ALGO 1
+wait 60
+expect tempo 2
+tap PLAY
+wait 60
+tap SEQ
+wait 200
+tap PLAY
+wait 4000
+expect arr_idx 22
+tap PLAY

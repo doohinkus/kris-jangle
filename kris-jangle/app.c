@@ -287,6 +287,7 @@ typedef struct {
      * harsh, so the more the clip is stretched up the lower it is filtered. */
     const uint8_t *s_data;
     uint32_t s_idx, s_frac, s_step, s_len;
+    uint8_t s_w16;                       /* 1: the clip is signed 16-bit LE */
     float s_lp, s_k;
 } voice_t;
 static voice_t voices[NVOICES];
@@ -331,27 +332,44 @@ static void bed_off(void);
 static float note_inc(int32_t note) { return 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f; }
 
 /* Instrument sample lookup (per voice): same CSND payload as the clips below,
- * but without touching the one-shot clip player. clip id -> data/len/rate. */
-static int samp_locate(uint16_t want, const uint8_t **out_data, uint32_t *out_len, uint32_t *out_rate)
+ * but without touching the one-shot clip player. clip id -> data/len/rate.
+ * Payload v1 entries are 12 bytes (id, rate, offset, samples) with unsigned
+ * 8-bit data; v2 entries are 16 (id, rate, width, reserved, offset, samples)
+ * and may be 8- or signed 16-bit little-endian. out_w16 says which. */
+static int samp_locate(uint16_t want, const uint8_t **out_data, uint32_t *out_len,
+                       uint32_t *out_rate, uint8_t *out_w16)
 {
-    uint32_t len = 0, count, i;
+    uint32_t len = 0, count, i, ver, esz;
     const uint8_t *res = plat_res(&len);
-    *out_data = 0; *out_len = 0; *out_rate = 0;
+    *out_data = 0; *out_len = 0; *out_rate = 0; *out_w16 = 0;
     if (!res || len < 28u)
         return 0;
-    if (*(const uint32_t *)res != 0x444E5343u || *(const uint32_t *)(res + 4) != 1u)
+    if (*(const uint32_t *)res != 0x444E5343u)
         return 0;
+    ver = *(const uint32_t *)(res + 4);
+    if (ver != 1u && ver != 2u)
+        return 0;
+    esz = ver == 2u ? 16u : 12u;
     count = *(const uint32_t *)(res + 8);
-    for (i = 0; i < count && 16u + i * 12u + 12u <= len; i++) {
-        const uint8_t *e = res + 16u + i * 12u;
+    for (i = 0; i < count && 16u + i * esz + esz <= len; i++) {
+        const uint8_t *e = res + 16u + i * esz;
         uint16_t id = (uint16_t)(e[0] | (e[1] << 8));
         uint16_t rate = (uint16_t)(e[2] | (e[3] << 8));
-        uint32_t off = *(const uint32_t *)(e + 4);
-        uint32_t n = *(const uint32_t *)(e + 8);
-        if (id == want && rate && off + n <= len) {
+        uint32_t off, n;
+        uint8_t w16 = 0;
+        if (ver == 2u) {
+            w16 = (uint8_t)((e[4] | (e[5] << 8)) == 16u);
+            off = (uint32_t)e[8] | ((uint32_t)e[9] << 8) | ((uint32_t)e[10] << 16) | ((uint32_t)e[11] << 24);
+            n = (uint32_t)e[12] | ((uint32_t)e[13] << 8) | ((uint32_t)e[14] << 16) | ((uint32_t)e[15] << 24);
+        } else {
+            off = (uint32_t)e[4] | ((uint32_t)e[5] << 8) | ((uint32_t)e[6] << 16) | ((uint32_t)e[7] << 24);
+            n = (uint32_t)e[8] | ((uint32_t)e[9] << 8) | ((uint32_t)e[10] << 16) | ((uint32_t)e[11] << 24);
+        }
+        if (id == want && rate && off + n * (w16 ? 2u : 1u) <= len) {
             *out_data = res + off;
             *out_len = n;
             *out_rate = rate;
+            *out_w16 = w16;
             return 1;
         }
     }
@@ -425,17 +443,20 @@ static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
     voices[best].s_frac = 0;
     voices[best].s_step = 0;
     voices[best].s_len = 0;
+    voices[best].s_w16 = 0;
     voices[best].s_lp = 0.0f;
     voices[best].s_k = 0.0f;
     if (timbre == TIM_PIANO || timbre == TIM_FLUTE || timbre == TIM_SAX) {
         const uint8_t *data;
         uint32_t slen, rate;
+        uint8_t w16;
         uint16_t clip = timbre == TIM_PIANO ? SND_CLIP_PIANO : timbre == TIM_FLUTE ? SND_CLIP_FLUTE : SND_CLIP_SAX;
         int32_t base = timbre == TIM_PIANO ? PIANO_BASE : timbre == TIM_FLUTE ? FLUTE_BASE : SAX_BASE;
-        if (samp_locate(clip, &data, &slen, &rate)) {
+        if (samp_locate(clip, &data, &slen, &rate, &w16)) {
             float r, cut;
             voices[best].s_data = data;
             voices[best].s_len = slen;
+            voices[best].s_w16 = w16;
             voices[best].s_step = (uint32_t)((float)rate * ((float)ratio_q16(note - base) / 65536.0f) * 65536.0f / 44100.0f + 0.5f);
             if (voices[best].s_step == 0)
                 voices[best].s_step = 1;
@@ -490,10 +511,10 @@ static void voice_one_shot(int32_t note, uint32_t vel, uint8_t timbre)
 
 /* --------------------------------------------------- recorded sounds --- */
 /* One-shot sample playback from the resource region (art/make_res.py:
- * unsigned 8-bit mono, with a small header: magic "CSND", version, count
- * and per-clip id/rate/offset/length). The player streams in place from
- * flash; plat_res reports 0 when the region is missing or not this
- * build's, and then there is simply no clip. */
+ * unsigned 8-bit (or 16-bit, width per clip) mono, with a small header:
+ * magic "CSND", version, count and per-clip id/rate/width/offset/length).
+ * The player streams in place from flash; plat_res reports 0 when the
+ * region is missing or not this build's, and then there is simply no clip. */
 #define SND_MAGIC 0x444E5343u          /* "CSND" */
 #define SND_CLIP_INTRO 1u
 #define SND_CLIP_GRUMP 2u
@@ -518,21 +539,35 @@ static uint16_t rd16(const uint8_t *p)
 /* Find clip id in the resource region; 1 if found (and armed to play). */
 static int snd_locate(uint16_t want)
 {
-    uint32_t len = 0, count, i;
+    uint32_t len = 0, count, i, ver, esz;
     const uint8_t *res = plat_res(&len);
     snd_data = 0;
     snd_len = 0;
     if (!res || len < 28u)
         return 0;
-    if (rd32(res) != SND_MAGIC || rd32(res + 4) != 1u)
+    if (rd32(res) != SND_MAGIC)
         return 0;
+    ver = rd32(res + 4);
+    if (ver != 1u && ver != 2u)
+        return 0;
+    esz = ver == 2u ? 16u : 12u;
     count = rd32(res + 8);
-    for (i = 0; i < count && 16u + i * 12u + 12u <= len; i++) {
-        const uint8_t *e = res + 16u + i * 12u;
+    for (i = 0; i < count && 16u + i * esz + esz <= len; i++) {
+        const uint8_t *e = res + 16u + i * esz;
         uint16_t id = rd16(e);
         uint16_t rate = rd16(e + 2);
-        uint32_t off = rd32(e + 4);
-        uint32_t nsamp = rd32(e + 8);
+        /* the speech and jingle clips are always 8-bit (a v2 width field
+         * that says otherwise means this player was not built for it) */
+        uint32_t off, nsamp;
+        if (ver == 2u) {
+            if (rd16(e + 4) != 8u)
+                continue;
+            off = rd32(e + 8);
+            nsamp = rd32(e + 12);
+        } else {
+            off = rd32(e + 4);
+            nsamp = rd32(e + 8);
+        }
         if (id == want && rate && off + nsamp <= len) {
             snd_data = res + off;
             snd_len = nsamp;
@@ -686,7 +721,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 case TIM_SAX: {
                     /* The sampled piano/flute/sax (clips 5/6/7, C4/C5/A#3 bases):
                      * pitch-shifted readout with the fixed envelope. Missing
-                     * clip = the bells fallback below. */
+                     * clip = the bells fallback below. 8-bit clips carry the
+                     * shaped hiss the low-pass mostly buries; the piano is
+                     * stored 16-bit because its decay tail is exactly where
+                     * that floor was audible as mild static on the note. */
                     if (!vc->s_data) {
                         float idx = 1.2f * fm_exp2f(-d_age * 4.0f);
                         env = vc->held ? (0.25f + 0.75f * fm_exp2f(-d_age * 4.0f)) : fm_exp2f(-d_age * 2.2f);
@@ -700,13 +738,21 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                         float samp = 0.0f;
                         if (step == 0) step = 1;
                         if (vc->s_idx < vc->s_len) {
-                            float u8a = (float)vc->s_data[vc->s_idx] - 128.0f;
-                            float u8b = (vc->s_idx + 1 < vc->s_len) ? (float)vc->s_data[vc->s_idx + 1] - 128.0f : u8a;
                             float f = (float)vc->s_frac / 65536.0f;
                             uint32_t tot = vc->s_frac + step;
+                            uint32_t ia = vc->s_idx, ib = vc->s_idx + 1u;
+                            float a, b;
                             vc->s_idx += tot >> 16;
                             vc->s_frac = tot & 0xFFFFu;
-                            samp = ((u8a + (u8b - u8a) * f) / 128.0f) * 0.65f;
+                            if (ib >= vc->s_len) ib = ia;
+                            if (vc->s_w16) {
+                                a = (float)(int32_t)(int16_t)(vc->s_data[2u*ia] | (vc->s_data[2u*ia+1u] << 8)) / 32768.0f;
+                                b = (float)(int32_t)(int16_t)(vc->s_data[2u*ib] | (vc->s_data[2u*ib+1u] << 8)) / 32768.0f;
+                            } else {
+                                a = ((float)vc->s_data[ia] - 128.0f) / 128.0f;
+                                b = ((float)vc->s_data[ib] - 128.0f) / 128.0f;
+                            }
+                            samp = (a + (b - a) * f) * 0.65f;
                             /* one-pole, then use the filtered value: the clip's
                              * top octaves are the harsh part of a fast read */
                             vc->s_lp += vc->s_k * (samp - vc->s_lp);
@@ -845,7 +891,7 @@ static void settings_defaults(void)
     set.env_a = 0u; set.env_d = 0u; set.env_r = 0u;   /* low bytes of the 0..10 knobs: all off */
     set.knob_hi[0] = 0u; set.knob_hi[1] = 0u; set.knob_hi[2] = 0u;
     set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default;
-                                          * the record keeps its written tempo either way */
+                                          * Santa Clause's records ride the same tempo */
     set.staff = 1u;                      /* the staff comes on with the game */
 }
 static int load_settings_v3_upgrade(void);  /* defined below: CCR3 -> CCR4 */
@@ -1186,14 +1232,20 @@ static uint8_t level_len(void)
     uint32_t len = (uint32_t)ui.level * NOTES_PER_LEVEL;
     return (uint8_t)(len > NSONG_NOTES ? NSONG_NOTES : len);
 }
+/* The ALGO tempo the EDIT page sets, applied to demo eighths and to the
+ * LEVEL CLEAR flourish alike: 1x is the written speed. */
+static uint32_t demo_ms(uint32_t ms)
+{
+    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
+    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
+    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
+    return ms;
+}
 /* How long demo note idx sounds before the next one: its CAROL_DUR eighths,
  * plus a breath after each 4-note phrase. */
 static uint32_t song_dur_ms(uint8_t idx)
 {
-    uint32_t ms = (uint32_t)song_dur_at(ui.carol, idx) * EIGHTH_MS;
-    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
-    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
-    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
+    uint32_t ms = demo_ms((uint32_t)song_dur_at(ui.carol, idx) * EIGHTH_MS);
     if (idx % PHRASE_LEN == PHRASE_LEN - 1u)
         ms += PHRASE_GAP_MS;
     return ms;
@@ -1304,9 +1356,13 @@ static uint32_t arr_wait(uint8_t c, uint8_t dt)
 {
     /* the carol's own sixteenth, from its MIDI's opening tempo
      * (ARR_SIXTEENTH_MS): the record plays a sixteenth grid, so dots and
-     * eighths survive it. ALGO's demo speed does not touch the record:
-     * it plays as written. */
+     * eighths survive it. The ALGO tempo the EDIT page sets is the song's
+     * speed here too -- 1x is the written tempo, 1.25x and 1.5x ride the
+     * same scale the demo uses. */
     uint32_t ms = (uint32_t)dt * ARR_SIXTEENTH_MS[c % ARR_NCAROLS];
+    uint8_t tempo = set.grain < NTEMPO ? set.grain : TEMPO_1X;   /* old saves: 0 = 1x */
+    if (tempo == TEMPO_125) ms = ms * 4u / 5u;
+    else if (tempo == TEMPO_15) ms = ms * 2u / 3u;
     return ms ? ms : 20u;
 }
 
@@ -1693,7 +1749,7 @@ static void finish_level(void)
         app_say("SONG COMPLETE", CAROL_NAME[ui.carol]);
     } else {
         snd_stop();                      /* no clip under the success phrase */
-        ui.clear_idx = 0;                /* the carol's first eight notes, on piano with its chords */
+        ui.clear_idx = 0;                /* the carol's hook, written lengths, piano with its notes */
         ui.clear_at = plat_ms() + 150u;
         ui.flash_until = plat_ms() + 2500u;
         ui.state = ST_RESULT;
@@ -2035,6 +2091,7 @@ static float ph_sin(uint32_t ph, float k);   /* defined with the sprites, below 
 static void tick_game(void)
 {
     uint32_t now = plat_ms();
+    uint8_t ci, vi;
     if (ui.state == ST_LISTEN) {
         if (ui.listen_idx < level_len() && now >= ui.listen_at) {
             uint8_t played = (uint8_t)listen_pos(ui.listen_idx);
@@ -2068,13 +2125,17 @@ static void tick_game(void)
                 ui.conf_life[i]--;
             }
         }
-        /* The level clear's own little flourish: the first eight notes of
-         * the carol just played, on piano with the MIDI chords underneath. */
+        /* The level clear's own little flourish: the carol's HOOK -- Jingle
+         * Bells' "jingle all the way" refrain, Deck's "fa la la" run, the
+         * other two their opening motif -- as the score wrote it, on piano
+         * with the few notes that sound under each, at the demo's tempo. */
         if (ui.state == ST_RESULT && ui.clear_idx < 8u && now >= ui.clear_at) {
-            sched_on(song_note(ui.clear_idx), TIM_PIANO, 100u);
-            sched_chords(ui.clear_idx);
+            ci = ui.clear_idx;
+            sched_on(SONG_CLEAR_P[ui.carol][ci], TIM_PIANO, 100u);
+            for (vi = 0; vi < SONG_CLEAR_N[ui.carol][ci]; vi++)
+                voice_one_shot(SONG_CLEAR_C[ui.carol][ci][vi], 44u, TIM_BACKBELL);
+            ui.clear_at = now + demo_ms((uint32_t)SONG_CLEAR_L[ui.carol][ci] * EIGHTH_MS);
             ui.clear_idx++;
-            ui.clear_at = now + 200u;
         }
         /* The song's end: Santa's jingle, or the arpeggio standing in for
          * the reward clip when this build has no recorded sounds. */
