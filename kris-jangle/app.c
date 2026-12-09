@@ -2358,6 +2358,47 @@ static void draw_frame(int32_t x, int32_t y, int32_t w, int32_t h, int snow)
         rrect(x + w + 1, y + dr, 1, 1, C_SNOW_SHADE);
     }
 }
+
+/* Santa Clause's knob meters: the track is the sprite (art/meter10.png,
+ * art/meter16.png: steel rim, snow caps, a dark trough), and the level is
+ * candy stripes painted into the trough. The trough sits at (+2,+2), 5 rows;
+ * its shadow row and the snow dripping into it are never painted over.
+ * Cells are cell_w wide. fill cells touch the boundary at cell `notch`,
+ * growing toward dir (+1 right, -1 left); on the K4 meter the notch is the
+ * normal-speed mark and fill grows outward from it. Cells with index at or
+ * below cold_from wear the cold candy pair (K4's reverse zone); pass -1 for
+ * a meter that is all warm. phase scrolls the stripes — a live meter moves
+ * like the tape it drives; 0 keeps them still. */
+static void candy_bar(const uint8_t *px, const uint16_t *pal, int32_t tw,
+                      int32_t x0, int32_t y0, int32_t cell_w, int32_t notch,
+                      int32_t fill, int32_t dir, int32_t cold_from,
+                      int32_t phase)
+{
+    int32_t tx = x0 + 2, yy, x = 0, xa = 0, xb = 0;
+    draw_sprite(x0, y0, px, pal, tw, METER10_H, 1, 0);   /* both tracks are 9 tall */
+    if (fill <= 0)
+        return;
+    if (dir > 0) { xa = tx + notch * cell_w; xb = xa + fill * cell_w; }
+    else         { xb = tx + notch * cell_w; xa = xb - fill * cell_w; }
+    for (yy = 1; yy < 5; yy++) {         /* the trough's four paintable rows */
+        int32_t py = y0 + 2 + yy, run;
+        for (x = xa; x < xb; x += run) {
+            int32_t ci = (x - tx) / cell_w;
+            int cold = ci <= cold_from;
+            int on = (((x - 2 * yy + phase) / 6) & 1) == 0;
+            uint16_t c = cold ? (on ? RGB(54, 68, 138) : C_SNOW_SHADE)
+                              : (on ? RGB(210, 40, 16) : C_SNOW_LITE);
+            for (run = 1; x + run < xb; run++) {   /* coalesce the stripe run */
+                int32_t cj = (x + run - tx) / cell_w;
+                int on2 = (((x + run - 2 * yy + phase) / 6) & 1) == 0;
+                if ((cj <= cold_from) != cold || on2 != on)
+                    break;
+            }
+            rrect(x, py, run, 1, c);
+        }
+    }
+}
+
 static void frosty(int32_t x, int32_t yb, uint32_t ph)
 {
     /* Two poses (standing / mid-step). He does one short step, then rests
@@ -3280,7 +3321,6 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         break;
     }
     case ST_SANTA: {
-        char n[8];
         draw_frame(10, 32, 220, 110, 1);
         {
             int32_t hw = ttext(0, -5000, &FONT_B, "SANTA CLAUSE", C_HEADER);
@@ -3293,12 +3333,17 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
             uint8_t t = set.grain < NTEMPO ? set.grain : TEMPO_1X;
             ttext(158, 66, &FONT_XS, TEMPO_NAME[t], C_GRAY);
         }
-        int_text(sc_knob_get(ui.sc_rec, 0u), n); ttext(18, 88, &FONT_XS, "K1 FILTER", C_GRAY);
-        ttext(104, 88, &FONT_XS, n, C_WHITE);
-        int_text(sc_knob_get(ui.sc_rec, 1u), n); ttext(18, 100, &FONT_XS, "K2 WOBBLE", C_GRAY);
-        ttext(104, 100, &FONT_XS, n, C_WHITE);
-        int_text(sc_knob_get(ui.sc_rec, 2u), n); ttext(18, 112, &FONT_XS, "K3 DUST", C_GRAY);
-        ttext(104, 112, &FONT_XS, n, C_WHITE);
+        /* The knobs read as candy meters, not numbers: the stripes say how
+         * far the knob is turned the way a record player's lights do. */
+        ttext(18, 88, &FONT_XS, "K1 FILTER", C_GRAY);
+        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 86, 5, 0,
+                  (int32_t)sc_knob_get(ui.sc_rec, 0u), 1, -1, 0);
+        ttext(18, 100, &FONT_XS, "K2 WOBBLE", C_GRAY);
+        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 98, 5, 0,
+                  (int32_t)sc_knob_get(ui.sc_rec, 1u), 1, -1, 0);
+        ttext(18, 112, &FONT_XS, "K3 DUST", C_GRAY);
+        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 110, 5, 0,
+                  (int32_t)sc_knob_get(ui.sc_rec, 2u), 1, -1, 0);
         ttext(18, 124, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
         ttext(110, 124, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
         santa_spr(198, 234, ui.sc_step / 4u + ui.frame / 8u);   /* he waves with the record */
