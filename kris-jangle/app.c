@@ -883,13 +883,17 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                           * fm_exp2f(-vc->age * 19.0f) * 0.26f * vc->vel * ramp;
                     break;
                 }
-                case TIM_SHAKER: {             /* high-passed noise, a dry tick that dies at once */
+                case TIM_SHAKER: {             /* high-passed noise, a dry tick that dies at once.
+                                                 * Half the raw crackle is smoothed first: at full
+                                                 * width it was the bed's random sharp hiss, louder
+                                                 * than its own quiet mix should carry. */
                     float nz, hp;
                     bed_noise = bed_noise * 1664525u + 1013904223u;
                     nz = (float)(bed_noise >> 16) / 32768.0f - 1.0f;
                     hp = nz - vc->mphase;
                     vc->mphase = nz;
-                    vs += hp * fm_exp2f(-vc->age * 30.0f) * 0.10f * vc->vel * ramp;
+                    vc->s_lp += 0.3f * (hp - vc->s_lp);      /* vc->s_lp rests unused on synth voices */
+                    vs += (hp * 0.5f + vc->s_lp * 0.5f) * fm_exp2f(-vc->age * 30.0f) * 0.055f * vc->vel * ramp;
                     break;
                 }
                 default: {                     /* kazoo: triangle-ish, detuned, wobble, harmonic bite */
@@ -2278,6 +2282,7 @@ static void tick_game(void)
 {
     uint32_t now = plat_ms();
     uint8_t ci, vi;
+    int cs;
     if (ui.state == ST_LISTEN) {
         if (ui.listen_idx < level_len() && now >= ui.listen_at) {
             uint8_t played = (uint8_t)listen_pos(ui.listen_idx);
@@ -2321,8 +2326,17 @@ static void tick_game(void)
              * and the steps taken two-thirds as long -- a fanfare, not a
              * continuation of the turn. */
             sched_on(SONG_CLEAR_P[ui.carol][ci] + 12, TIM_PIANO, 100u);
-            for (vi = 0; vi < SONG_CLEAR_N[ui.carol][ci]; vi++)
-                voice_one_shot(SONG_CLEAR_C[ui.carol][ci][vi] + 12, 44u, TIM_BACKBELL);
+            /* The chord's bell keeps time under the hook and then gets out
+             * of the way: a quarter of the tail and half the voice, so it
+             * is never the last thing you hear alone. (Left ringing, its
+             * 1.2 s wobble ended the phrase on a thud, the deck's complaint.) */
+            for (vi = 0; vi < SONG_CLEAR_N[ui.carol][ci]; vi++) {
+                cs = voice_on(SONG_CLEAR_C[ui.carol][ci][vi] + 12, 24u, TIM_BACKBELL, 0);
+                if (cs >= 0) {
+                    voices[cs].rel_scale = 0.25f;
+                    voice_release(SONG_CLEAR_C[ui.carol][ci][vi] + 12);
+                }
+            }
             ui.clear_at = now + demo_ms((uint32_t)SONG_CLEAR_L[ui.carol][ci] * EIGHTH_MS * 2u / 3u);
             ui.clear_idx++;
         }
