@@ -61,7 +61,10 @@ play faster and pull the pitch up with them (10 is 2x), 4–1 drag it down, 0
 stops the tape, and the blue cells past the slow half, −1 to −5, run the
 record backwards at their own speed (a flipped tape starts with the song's
 closing chords, and each note swells into its own strike: the piano clip
-reads backwards too). Its meter fills outward from a notch at normal, and its
+reads backwards too). The pitch follows a gentler curve than the tempo —
+roughly its square root, so half speed sounds about an octave lower and
+double about a fifth higher and a dragged note stays inside what the
+speaker can actually put out. Its meter fills outward from a notch at normal, and its
 stripes scroll with the record while one plays. While the song plays the same knobs wear the picture too: K1
 softens or thins it, K2 bends the scanlines and K3 snows on it, as on an old
 television. SAVE keeps each carol's knobs and its speed. The record rides the ALGO tempo

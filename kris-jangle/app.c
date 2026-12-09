@@ -376,7 +376,7 @@ static uint32_t bed_cycle_at;            /* when the current tune-and-rest cycle
 static volatile float bed_env_target;    /* set by the frame loop */
 static float bed_env;                    /* eased per audio sample in app_render */
 static volatile uint8_t sc_active, sc_rec_now, sc_filter, sc_wobble, sc_dust;
-static volatile float sc_tape = 1.0f;    /* K4's speed: pitch and readout rate as one factor */
+static volatile float sc_tape = 1.0f;    /* K4's pitch/readout factor: sqrt of the speed, Stage E */
 static float sc_lp, sc_bp, sc_wow_ph, sc_flutter_ph, sc_crackle;  /* the audio thread's wear state */
 static void bed_off(void);
 
@@ -1728,14 +1728,15 @@ static void sc_tick(uint32_t now)
             if (back && voices[slot].s_data) {
                 /* Stage D: put the tape head at the far end of this note's
                  * excerpt, so reading backwards lands the clip's strike,
-                 * at sample 0, exactly when the note releases. At tape rate
-                 * r the excerpt's span is r times the seconds, in clip
-                 * samples 44.1 per ms per nominal step. */
+                 * at sample 0, exactly when the note releases. The head
+                 * follows the VOICE rate (K4's sqrt curve), not the
+                 * scheduler's: ms real seconds consume rv*44.1 clip samples
+                 * per millisecond of nominal step. */
                 voices[slot].s_rev = 1u;
                 voices[slot].s_w = (float)ms * 0.001f;
                 {
-                    float r = (float)rate / 5.0f;
-                    uint32_t pos = (uint32_t)((float)ms * r * 44.1f
+                    float rv = fm_sqrtf((float)rate / 5.0f);
+                    uint32_t pos = (uint32_t)((float)ms * rv * 44.1f
                                               * (float)voices[slot].s_step / 65536.0f);
                     if (pos > voices[slot].s_len - 1u)
                         pos = voices[slot].s_len - 1u;
@@ -3740,13 +3741,16 @@ void app_frame(void)
     sc_filter = sc_knob_get(ui.sc_rec, 0u);
     sc_wobble = sc_knob_get(ui.sc_rec, 1u);
     sc_dust = sc_knob_get(ui.sc_rec, 2u);
-    /* K4's tape factor for the audio: the level's SIZE over 5, so 10 is 2.0x
-     * and -10 backwards at 2.0x — a tape flipped keeps its speed's pitch.
-     * Level 0 is 0: the scheduler rings the notes out. A page that is not
-     * Santa Clause never bends the game's own pitch. */
+    /* K4's tape factor for the audio: the square root of the level's SIZE over
+     * 5. The scheduler still runs the true tape rate (0.2x is really five
+     * times as long), but the pitch rides a compressed curve: sqrt(0.2) =
+     * 0.45 puts a dragged note an octave down -- audible on the FM-1's
+     * speaker -- where the raw rate put it two octaves down, under it. Level
+     * 0 is 0: stopped tape holds the note until the release. A page that is
+     * not Santa Clause never bends the game's own pitch. */
     {
         int32_t sp = sc_active ? sc_speed_get(ui.sc_rec) : 5;
-        sc_tape = (float)(sp < 0 ? -sp : sp) / 5.0f;
+        sc_tape = fm_sqrtf((float)(sp < 0 ? -sp : sp) / 5.0f);
     }
     if (ann_on())
         ann_tick(plat_ms());
