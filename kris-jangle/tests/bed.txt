@@ -67,9 +67,8 @@ expect bed_pos -1
 wait 600
 expect clear_note >0                     # the fanfare is underway
 expect bed_pos -1                        # the bed keeps waiting while it plays
-wait 900                                 # the eight notes, an octave up at two-thirds
-                                         # steps, finish ~0.6 s sooner than the written hook
-expect clear_note 8
+wait 900                                 # the octave-up fanfare finishes ~0.6 s
+expect clear_note 8                      # sooner than the written hook did
 expect bed_pos >0                        # now the carol comes back
 expect bed_bass_note >0
 expect bed_chord 0                       # the first chord of the arrangement

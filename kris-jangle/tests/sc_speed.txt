@@ -73,8 +73,7 @@ wait 60
 expect sc_k4 -5
 tap PLAY
 wait 3000
-expect arr_idx 86                         # the song's long closing chords come first now:
-                                          # 0, 88, 87, 86 in three seconds
+expect arr_idx 86                         # the closing chords come first now: 0, 88, 87
 tap PLAY                                  # stop and leave the page as we found it
 wait 100
 turn K4 10
