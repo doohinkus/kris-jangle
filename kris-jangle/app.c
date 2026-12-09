@@ -1934,7 +1934,7 @@ static void finish_level(void)
         app_say("SONG COMPLETE", CAROL_NAME[ui.carol]);
     } else {
         snd_stop();                      /* no clip under the success phrase */
-        ui.clear_idx = 0;                /* the carol's hook, written lengths, piano with its notes */
+        ui.clear_idx = 0;                /* the carol's hook, an octave up at fanfare speed */
         ui.clear_at = plat_ms() + 150u;
         ui.flash_until = plat_ms() + 2500u;
         ui.state = ST_RESULT;
@@ -2317,10 +2317,13 @@ static void tick_game(void)
          * with the few notes that sound under each, at the demo's tempo. */
         if (ui.state == ST_RESULT && ui.clear_idx < 8u && now >= ui.clear_at) {
             ci = ui.clear_idx;
-            sched_on(SONG_CLEAR_P[ui.carol][ci], TIM_PIANO, 100u);
+            /* Brighter than the notes just played: the hook an octave up,
+             * and the steps taken two-thirds as long -- a fanfare, not a
+             * continuation of the turn. */
+            sched_on(SONG_CLEAR_P[ui.carol][ci] + 12, TIM_PIANO, 100u);
             for (vi = 0; vi < SONG_CLEAR_N[ui.carol][ci]; vi++)
-                voice_one_shot(SONG_CLEAR_C[ui.carol][ci][vi], 44u, TIM_BACKBELL);
-            ui.clear_at = now + demo_ms((uint32_t)SONG_CLEAR_L[ui.carol][ci] * EIGHTH_MS);
+                voice_one_shot(SONG_CLEAR_C[ui.carol][ci][vi] + 12, 44u, TIM_BACKBELL);
+            ui.clear_at = now + demo_ms((uint32_t)SONG_CLEAR_L[ui.carol][ci] * EIGHTH_MS * 2u / 3u);
             ui.clear_idx++;
         }
         /* The song's end: Santa's jingle, or the arpeggio standing in for

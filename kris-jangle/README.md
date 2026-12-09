@@ -29,8 +29,8 @@ song → Satan Mode, where the level plays backwards and you replay it
 backwards; finish level 11 and PLAY offers the next song. Clearing a level
 celebrates with the carol's own hook — Jingle Bells' "jingle bells, jingle
 bells, jingle all the way" refrain (from bar 17 of its score), the other
-three their opening notes — eight notes in the score's rhythm, on piano,
-at the ALGO tempo.
+three their opening notes — eight notes an octave above the notes you just
+played, in tightened two-thirds fanfare steps, on piano, at the ALGO tempo.
 
 On the screens where the game waits for you, a quiet arrangement of Silent
 Night plays softly in the background instead of a pad: piano melody and

@@ -64,10 +64,11 @@ expect state 4
 expect clear_note 0
 expect ambient 1
 expect bed_pos -1
-wait 1200
-expect clear_note >0
-expect bed_pos -1                        # the phrase is still playing
-wait 1200                                # its eight notes (3+1+2+2+2+2+2+2 eighths) finish at demo tempo ~1.5 s in
+wait 600
+expect clear_note >0                     # the fanfare is underway
+expect bed_pos -1                        # the bed keeps waiting while it plays
+wait 900                                 # the eight notes, an octave up at two-thirds
+                                         # steps, finish ~0.6 s sooner than the written hook
 expect clear_note 8
 expect bed_pos >0                        # now the carol comes back
 expect bed_bass_note >0
