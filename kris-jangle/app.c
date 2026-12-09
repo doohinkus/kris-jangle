@@ -798,13 +798,21 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                     }
                     {
                         float k = 0.5f + dfact * 0.5f;
+                        /* The note's own clock rides the tape. Its written length
+                         * was stretched by the speed, and the clip reads at the
+                         * tape rate, so the shaping has to run in tape seconds
+                         * too -- in real time a 0.2x note faded to nothing two
+                         * seconds into a five-second one, which is the "muted
+                         * slow mode" this replaced. A stopped tape (tp 0) holds
+                         * the level until off_at releases. */
+                        float tp = sc_tape;
                         /* A flipped tape swells into the clip's strike at the
                          * head instead of decaying from its tail: the same
                          * shaping, mirrored around the written length, and it
                          * rests at full level once the window is over (the
                          * release fades it, right after the struck peak). */
-                        float dec = vc->s_rev ? (vc->age < vc->s_w ? fm_exp2f(-(vc->s_w - vc->age) * k) : 1.0f)
-                                              : fm_exp2f(-vc->age * k);
+                        float dec = vc->s_rev ? (vc->age < vc->s_w ? fm_exp2f(-(vc->s_w - vc->age) * tp * k) : 1.0f)
+                                              : fm_exp2f(-vc->age * tp * k);
                         uint32_t step = sc_pm == 1.0f ? vc->s_step
                                                   : (uint32_t)((float)vc->s_step * sc_pm);
                         float samp = 0.0f;

@@ -40,3 +40,20 @@ wait 200
 turn K4 10                                 # normal speed again
 wait 60
 expect sc_k4 5
+# a slowed tape: level 1 stretches this note five-fold, and the shaping
+# envelope rides the tape with it -- late in the stretched note it is at the
+# level the same musical moment would be at 1x, not faded to nothing
+# (the captured slow-tape.wav peaks around 450 at its fifth-second window,
+# where real-time decay used to leave it near silence)
+wait 200
+turn K4 -4
+wait 60
+expect sc_k4 1
+turn PRESET 1
+wait 60
+turn PRESET -1
+wait 60
+wav slow-tape.wav
+tap PLAY
+wait 5000
+wavstop
