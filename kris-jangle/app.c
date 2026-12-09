@@ -1645,24 +1645,30 @@ static void sc_tick(uint32_t now)
     uint8_t c, dt, w, pitch, vel, len;
     uint32_t v;
     int slot;
-    int32_t sp;
+    int32_t sp, rate;
+    int back;
     if (!ui.sc_on) return;
     for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
         if (voices[v].off_at && now >= voices[v].off_at) voice_release_slot(v);
     sp = sc_speed_get(ui.sc_rec);
-    if (sp <= 0) {                       /* K4 has the tape stopped (level 0; the negative
-                                          * levels wait for the backwards walk): notes ring
+    if (sp == 0) {                       /* K4 at zero: the tape stops. Notes ring
                                           * out, nothing new is scheduled */
         ui.sc_next_at = now + 100u;
         return;
     }
+    back = sp < 0;                       /* the blue zone: the record runs backwards,
+                                          * at the speed the level's size says */
+    rate = back ? -sp : sp;
     if (now < ui.sc_next_at) return;
     c = ui.carol;
     n = arr_count(c);
     if (!n) { ui.sc_next_at = now + 200u; return; }
     i = ui.arr_idx;
     /* Every note of the MIDI, on the piano it was written for: its own pitch,
-     * velocity and written length. No class split, no fixed one-shot tail. */
+     * velocity and written length. No class split, no fixed one-shot tail.
+     * Forward, the gap ahead of the NEXT event is its own dt; backwards, the
+     * gap behind the event just played is ITS dt — a chord's zero-dt members
+     * then stay together, the way they fell forward. */
     for (;;) {
         w = arr_get(c, i, ui.arr_ram_w, ARR_W[c]);   /* kept for the harness only */
         pitch = arr_get(c, i, ui.arr_ram_p, ARR_P[c]);
@@ -1677,7 +1683,7 @@ static void sc_tick(uint32_t now)
              * until the accompaniment sings the tune instead of the melody. */
             voices[slot].vel = 0.30f + 0.70f * (float)vel / 127.0f;
             voices[slot].vmix = w == 0u ? 0.75f : w == 2u ? 0.55f : 0.42f;
-            voices[slot].off_at = now + sc_wait(c, len ? len : 1u, sp);
+            voices[slot].off_at = now + sc_wait(c, len ? len : 1u, rate);
             voices[slot].arr_class = w;             /* lead notes are stolen last */
         }
 #ifdef PLAT_HOST
@@ -1688,14 +1694,26 @@ static void sc_tick(uint32_t now)
 #endif
         ui.arr_last = pitch;
         ui.sc_step = (uint8_t)((ui.sc_step + 1u) % NSONG_NOTES);
+        if (back) {
+            dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
+            if (i == 0u) { i = (uint16_t)(n - 1u); ui.arr_tick = 0u; }   /* the loop joins where
+                                                                          * forward ends: before
+                                                                          * the first event */
+            else i--;
+            if (dt) { ui.arr_tick = (uint8_t)(ui.arr_tick + dt); break; }
+            continue;                              /* same-time member of the chord above */
+        }
         i++;
-        if (i >= n) { i = 0; ui.arr_tick = 0u; break; }
+        if (i >= n) {
+            i = 0; ui.arr_tick = 0u;
+            dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
+            break;
+        }
         dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
         if (dt) { ui.arr_tick = (uint8_t)(ui.arr_tick + dt); break; }
     }
     ui.arr_idx = i;
-    dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
-    ui.sc_next_at = now + sc_wait(c, dt ? dt : 1u, sp);
+    ui.sc_next_at = now + sc_wait(c, dt ? dt : 1u, rate);
     ui.redraw = 1;
 }
 
@@ -3463,9 +3481,17 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
                   (int32_t)sc_knob_get(ui.sc_rec, 2u), 1, -1, 0);
         {
             int32_t sp = sc_speed_get(ui.sc_rec);
+            int32_t ph = 0;
             ttext(18, 117, &FONT_XS, "K4 SPEED", C_GRAY);
+            if (ui.sc_on && sp != 0) {         /* the stripes move like the tape:
+                                                * the phase walks the pattern, so a
+                                                * rising phase runs it leftward */
+                ph = (int32_t)(((uint32_t)ui.frame * (uint32_t)(sp > 0 ? sp : -sp) / 5u) % 12u);
+                if (sp > 0)
+                    ph = (12 - ph) % 12;       /* forward runs rightward, reverse leftward */
+            }
             candy_bar(METER16_PX, METER16_PAL, METER16_W, 84, 115, 4, 10,
-                      sp >= 5 ? sp - 5 : 5 - sp, sp >= 5 ? 1 : -1, 4, 0);
+                      sp >= 5 ? sp - 5 : 5 - sp, sp >= 5 ? 1 : -1, 4, ph);
         }
         ttext(18, 127, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
         ttext(110, 127, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
@@ -3642,13 +3668,13 @@ void app_frame(void)
     sc_filter = sc_knob_get(ui.sc_rec, 0u);
     sc_wobble = sc_knob_get(ui.sc_rec, 1u);
     sc_dust = sc_knob_get(ui.sc_rec, 2u);
-    /* K4's tape factor for the audio: the level over 5, so 5 is 1.0x, 10 is
-     * 2.0x, 1 is 0.2x. Stopped and negative levels leave 0: the scheduler
-     * rings the notes out, and a page that is not Santa Clause never bends
-     * the game's own pitch. */
+    /* K4's tape factor for the audio: the level's SIZE over 5, so 10 is 2.0x
+     * and -10 backwards at 2.0x — a tape flipped keeps its speed's pitch.
+     * Level 0 is 0: the scheduler rings the notes out. A page that is not
+     * Santa Clause never bends the game's own pitch. */
     {
         int32_t sp = sc_active ? sc_speed_get(ui.sc_rec) : 5;
-        sc_tape = sp > 0 ? (float)sp / 5.0f : 0.0f;
+        sc_tape = (float)(sp < 0 ? -sp : sp) / 5.0f;
     }
     if (ann_on())
         ann_tick(plat_ms());
