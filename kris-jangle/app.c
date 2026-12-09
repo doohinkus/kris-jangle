@@ -337,6 +337,7 @@ typedef struct {
     uint32_t s_idx, s_frac, s_step, s_len;
     uint8_t s_w16;                       /* 1: the clip is signed 16-bit LE */
     uint8_t s_rev;                       /* 1: the clip reads backwards (K4's flipped tape) */
+    uint32_t s_loop;                     /* slowed notes: rewind here when the clip runs out; 0 = no loop */
     float s_w;                           /* the note's written length in seconds: the mirror window */
     float s_lp, s_k;
 } voice_t;
@@ -496,6 +497,7 @@ static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
     voices[best].s_len = 0;
     voices[best].s_w16 = 0;
     voices[best].s_rev = 0;
+    voices[best].s_loop = 0;
     voices[best].s_w = 0.0f;
     voices[best].s_lp = 0.0f;
     voices[best].s_k = 0.0f;
@@ -812,7 +814,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                          * rests at full level once the window is over (the
                          * release fades it, right after the struck peak). */
                         float dec = vc->s_rev ? (vc->age < vc->s_w ? fm_exp2f(-(vc->s_w - vc->age) * tp * k) : 1.0f)
-                                              : fm_exp2f(-vc->age * tp * k);
+                                              : (vc->held == 2u ? vc->level
+                                                                 : fm_exp2f(-vc->age * tp * k));
                         uint32_t step = sc_pm == 1.0f ? vc->s_step
                                                   : (uint32_t)((float)vc->s_step * sc_pm);
                         float samp = 0.0f;
@@ -843,6 +846,19 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                             /* one-pole, then use the filtered value: the clip's
                              * top octaves are the harsh part of a fast read */
                             vc->s_lp += vc->s_k * (samp - vc->s_lp);
+                            samp = vc->s_lp;
+                        } else if (vc->s_loop && !vc->s_rev) {
+                            vc->s_idx = vc->s_loop;      /* the clip ran out inside the note:
+                                                          * rewind the head into the tail and keep
+                                                          * reading. s_lp carries across the seam,
+                                                          * so the join is a breath, not a click. */
+                            if (vc->held != 2u) {        /* first wrap: freeze the shaping at the
+                                                          * level the tape reached; a held note under
+                                                          * the head keeps sounding, and the release
+                                                          * (off_at) fades that hold like any tail */
+                                vc->held = 2u;
+                                vc->level = fm_exp2f(-vc->age * sc_tape * k);
+                            }
                             samp = vc->s_lp;
                         } else {
                             if (!vc->s_rev)
@@ -1733,8 +1749,7 @@ static void sc_tick(uint32_t now)
                  * at sample 0, exactly when the note releases. The head
                  * follows the VOICE rate (K4's sqrt curve), not the
                  * scheduler's: ms real seconds consume rv*44.1 clip samples
-                 * per millisecond of nominal step. */
-                voices[slot].s_rev = 1u;
+                 * per millisecond of nominal step. */                voices[slot].s_rev = 1u;
                 voices[slot].s_w = (float)ms * 0.001f;
                 {
                     float rv = fm_sqrtf((float)rate / 5.0f);
@@ -1745,6 +1760,14 @@ static void sc_tick(uint32_t now)
                     voices[slot].s_idx = pos;
                     voices[slot].s_frac = 0u;
                 }
+            } else if (voices[slot].s_data && rate < 5u && len > 1u) {
+                /* A slowed, sustained note: the pitch-stretched clip runs out
+                 * long before the stretched slot, and the note used to vanish
+                 * into silence mid-phrase -- the "quieter and quieter, then
+                 * gone" drag. Loop the clip's own decay tail instead: the
+                 * note holds to its release, quiet but present, the way a
+                 * finger on the tape keeps the sound alive. */
+                voices[slot].s_loop = voices[slot].s_len / 2u;
             }
             voices[slot].arr_class = w;             /* lead notes are stolen last */
         }

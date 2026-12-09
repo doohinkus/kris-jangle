@@ -64,7 +64,8 @@ closing chords, and each note swells into its own strike: the piano clip
 reads backwards too). The pitch follows a gentler curve than the tempo —
 roughly its square root, so half speed sounds about an octave lower and
 double about a fifth higher and a dragged note stays inside what the
-speaker can actually put out. Run it backwards and the page flips to Satan
+speaker can actually put out; a slowed note whose clip runs out keeps
+sounding, its own tail looping under the head until the next one arrives. Run it backwards and the page flips to Satan
 Mode's look — hell's sky, ember snow, the devil where Frosty stood — until
 the tape stops or turns forward. Its meter fills outward from a notch at normal, and its
 stripes scroll with the record while one plays. While the song plays the same knobs wear the picture too: K1
