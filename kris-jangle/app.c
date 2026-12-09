@@ -724,8 +724,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
              * phase changed nothing you could hear. K4 rides the same factor:
              * the tape's speed moves pitch and readout together, per sample, so
              * turning the knob glides the note that is already sounding. */
-            float d = sc_active && sc_wobble ? 0.028f * (float)sc_wobble / 10.0f : 0.0f;
-            sc_pm = d > 0.0f ? 1.0f + d * (0.8f * fm_sinf(sc_wow_ph) + 0.2f * fm_sinf(sc_flutter_ph)) : 1.0f;
+            /* Stronger wow: ~5.5% peak deviation (was ~2.8%), a full semitone
+             * of drift at level 10, and the flutter carries more of it (0.3)
+             * so the fast ripple reads alongside the slow bend. */
+            float d = sc_active && sc_wobble ? 0.055f * (float)sc_wobble / 10.0f : 0.0f;
+            sc_pm = d > 0.0f ? 1.0f + d * (0.7f * fm_sinf(sc_wow_ph) + 0.3f * fm_sinf(sc_flutter_ph)) : 1.0f;
             sc_pm *= sc_tape;
         }
         if (sc_active) {                                 /* a slow wow and a little flutter */
@@ -3655,10 +3658,10 @@ static void worn_screen(void)
         if (t2 > 0.0f) {
             /* a slow bend down the screen plus a little wave, no more than
              * three pixels either way at level 10 */
-            shift = (int32_t)(3.0f * t2 * fm_sinf((float)y * 0.11f + (float)ui.frame * 0.05f)
-                              + 1.0f * t2 * fm_sinf((float)y * 0.031f - (float)ui.frame * 0.017f));
+            shift = (int32_t)(6.0f * t2 * fm_sinf((float)y * 0.11f + (float)ui.frame * 0.05f)
+                              + 1.6f * t2 * fm_sinf((float)y * 0.031f - (float)ui.frame * 0.017f));
             if ((y + ui.frame / 3u) % 37u == 0u)
-                shift += (int32_t)(2.0f * t2);     /* a torn line now and then */
+                shift += (int32_t)(3.0f * t2);     /* a torn line now and then */
             for (x = 0; x < cv_w; x++)
                 row[x] = cv_px[y * cv_w + ((x + shift + (int32_t)cv_w) % (int32_t)cv_w)];
             for (x = 0; x < cv_w; x++)
