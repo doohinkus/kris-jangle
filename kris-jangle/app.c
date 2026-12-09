@@ -23,7 +23,8 @@
 #include <stdlib.h>                      /* getenv */
 #endif
 
-#define SET_MAGIC 0x43435237u            /* "CCR7": 4-carol settings + 0..10 Santa Clause knobs */
+#define SET_MAGIC 0x43435238u            /* "CCR8": 4-carol settings, the knobs, and K4's speed word */
+#define SET_MAGIC_V7 0x43435237u         /* "CCR7": before K4 (upgraded below) */
 #define SET_MAGIC_V6 0x43435236u         /* "CCR6": the 1..10 knobs (upgraded below) */
 #define SET_MAGIC_V5 0x43435235u         /* "CCR5": before the knobs (upgraded below) */
 #define SET_MAGIC_V4 0x43435234u         /* "CCR4": pre-staff 4-carol record (upgraded below) */
@@ -62,7 +63,23 @@ typedef struct {
     uint8_t grain;                       /* dead: grain was removed; kept for record size */
     uint8_t staff;                       /* the grown-ups' staff on the game screens: 0 = off, 1 = on */
     uint8_t knob_hi[3];                  /* Santa Clause knobs: high byte of each 16-bit, 4-carol word */
+    uint8_t spd[2];                      /* K4's tape speed: one 16-bit word, a nibble per carol = level + 5 */
 } settings_t;
+/* The pre-K4 record (CCR7): today's shape without the speed word. The CCR6
+ * record is this shape too, with its knobs still in the 1..10 nibbles. */
+typedef struct {
+    uint32_t magic;
+    uint32_t best_score[NCAROLS];
+    uint16_t best_level[NCAROLS];
+    uint8_t last_w1, last_w2;
+    uint8_t sound_on, leds_on;
+    uint8_t rsv[2];
+    uint8_t snd;
+    uint8_t env_a, env_d, env_r;
+    uint8_t grain;
+    uint8_t staff;
+    uint8_t knob_hi[3];
+} settings_v7_t;
 /* The pre-knob record (CCR5): same shape, without the three high bytes. */
 typedef struct {
     uint32_t magic;
@@ -170,6 +187,37 @@ static void sc_knobs_upgrade_2bit(void)
         for (r = 0; r < NCAROLS; r++)
             sc_knob_set(r, k, MAP[b >> (r * 2u) & 3u]);
     }
+}
+
+/* K4 is the tape speed, kept apart from the 0..10 knobs because its scale
+ * runs through zero into reverse: the level is -5 (backwards at 1x) through
+ * 5 (normal) to 10 (forwards at 2x), stored as level + 5 in a nibble — every
+ * nibble 0..15 is a legal level, so this word never invalidates a record.
+ * One 16-bit word, four carols, the two bytes the record grew by at CCR8. */
+static uint16_t sc_speed_word(void)
+{
+    return (uint16_t)((uint16_t)set.spd[1] << 8 | set.spd[0]);
+}
+static int8_t sc_speed_get(uint8_t rec)
+{
+    return (int8_t)(((sc_speed_word() >> ((rec & 3u) * 4u)) & 0xFu) - 5u);
+}
+static void sc_speed_set(uint8_t rec, int8_t level)
+{
+    uint32_t shift = (uint32_t)(rec & 3u) * 4u;
+    uint16_t w = (uint16_t)((sc_speed_word() & ~(0xFu << shift)) | ((uint16_t)(level + 5) << shift));
+    set.spd[0] = (uint8_t)w; set.spd[1] = (uint8_t)(w >> 8);
+}
+static void sc_speed_turn(uint8_t rec, int32_t delta)
+{
+    int32_t v = (int32_t)sc_speed_get(rec) + delta;
+    sc_speed_set(rec, (int8_t)(v < -5 ? -5 : v > 10 ? 10 : v));
+    set_dirty = 1;
+}
+/* normal speed for every carol: nibble 10 (= 5 + 5) in all four slots */
+static void sc_speed_reset(void)
+{
+    set.spd[0] = 0xAAu; set.spd[1] = 0xAAu;
 }
 
 /* The selectable sounds. 0..2 are synth (always there); 3..5 are the sampled
@@ -326,6 +374,7 @@ static uint32_t bed_cycle_at;            /* when the current tune-and-rest cycle
 static volatile float bed_env_target;    /* set by the frame loop */
 static float bed_env;                    /* eased per audio sample in app_render */
 static volatile uint8_t sc_active, sc_rec_now, sc_filter, sc_wobble, sc_dust;
+static volatile float sc_tape = 1.0f;    /* K4's speed: pitch and readout rate as one factor */
 static float sc_lp, sc_bp, sc_wow_ph, sc_flutter_ph, sc_crackle;  /* the audio thread's wear state */
 static void bed_off(void);
 
@@ -657,9 +706,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             /* K2, one factor for all voices: it bends the synthesised notes and,
              * crucially, the rate the instrument clips are read at -- the carol
              * is all sampled piano, so a wobble that only moved the synth's
-             * phase changed nothing you could hear. */
+             * phase changed nothing you could hear. K4 rides the same factor:
+             * the tape's speed moves pitch and readout together, per sample, so
+             * turning the knob glides the note that is already sounding. */
             float d = sc_active && sc_wobble ? 0.028f * (float)sc_wobble / 10.0f : 0.0f;
             sc_pm = d > 0.0f ? 1.0f + d * (0.8f * fm_sinf(sc_wow_ph) + 0.2f * fm_sinf(sc_flutter_ph)) : 1.0f;
+            sc_pm *= sc_tape;
         }
         if (sc_active) {                                 /* a slow wow and a little flutter */
             sc_wow_ph += 0.00010f;                        /* ~0.7 Hz */
@@ -893,10 +945,12 @@ static void settings_defaults(void)
     set.grain = TEMPO_15;                /* the dead grain byte: demo speed, 1.5x by default;
                                           * Santa Clause's records ride the same tempo */
     set.staff = 1u;                      /* the staff comes on with the game */
+    sc_speed_reset();                    /* K4: every carol at normal speed */
 }
 static int load_settings_v3_upgrade(void);  /* defined below: CCR3 -> CCR4 */
 static int load_settings_v4_upgrade(void);  /* defined below: CCR4 -> CCR5 */
 static int load_settings_v5_upgrade(void);  /* defined below: CCR5 -> CCR6 */
+static int load_settings_v7_upgrade(void);  /* defined below: CCR7 -> CCR8 (K4's speed word) */
 static int load_settings_v6_upgrade(void);  /* defined below: CCR6 -> CCR7 (0..10 knobs) */
 static int load_settings(void)
 {
@@ -905,6 +959,8 @@ static int load_settings(void)
         && set.rsv[0] < NMODES && set.rsv[1] < NMIDI && set.snd < NSOUND && set.staff <= 1u
         && set.grain <= 100u && sc_knobs_valid())
         return 1;
+    if (load_settings_v7_upgrade())
+        return 2;
     if (load_settings_v6_upgrade())
         return 2;
     if (load_settings_v5_upgrade())
@@ -937,27 +993,65 @@ static int load_settings(void)
     settings_defaults();
     return 0;
 }
+static int load_settings_v7_upgrade(void)
+{
+    /* CCR7: today's record minus the speed word. Every setting keeps its
+     * bytes; K4 starts each carol at normal speed. */
+    settings_v7_t old;
+    uint32_t i;
+    if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) != (int)sizeof old || old.magic != SET_MAGIC_V7
+        || old.sound_on > 1u || old.leds_on > 1u || old.last_w1 >= NWORDS || old.last_w2 >= NWORDS
+        || old.rsv[0] >= NMODES || old.rsv[1] >= NMIDI || old.snd >= NSOUND || old.staff > 1u
+        || old.grain > 100u)
+        return 0;
+    set.magic = SET_MAGIC;
+    for (i = 0; i < NCAROLS; i++) {
+        set.best_score[i] = old.best_score[i];
+        set.best_level[i] = old.best_level[i];
+    }
+    set.last_w1 = old.last_w1; set.last_w2 = old.last_w2;
+    set.sound_on = old.sound_on; set.leds_on = old.leds_on;
+    set.rsv[0] = old.rsv[0]; set.rsv[1] = old.rsv[1];
+    set.snd = old.snd;
+    set.env_a = old.env_a; set.env_d = old.env_d; set.env_r = old.env_r;
+    set.knob_hi[0] = old.knob_hi[0]; set.knob_hi[1] = old.knob_hi[1]; set.knob_hi[2] = old.knob_hi[2];
+    set.grain = old.grain; set.staff = old.staff;
+    sc_speed_reset();
+    return 1;
+}
 static int load_settings_v6_upgrade(void)
 {
-    /* CCR6: same record, same bytes; only the knob meaning changed. The old
+    /* CCR6: same record shape as CCR7; only the knob meaning changed. The old
      * nibble v meant level v+1 with effect v/9; spread it over 0..10 as
      * round(10v/9), so a worn carol stays about equally worn and the old
      * cleanest setting (v=0) becomes the new off. */
     uint8_t k, r;
-    settings_t old;
+    uint32_t i;
+    settings_v7_t old;
     if (plat_store_load(OBJ_SETTINGS, &old, sizeof old) != (int)sizeof old || old.magic != SET_MAGIC_V6
         || old.sound_on > 1u || old.leds_on > 1u || old.last_w1 >= NWORDS || old.last_w2 >= NWORDS
         || old.rsv[0] >= NMODES || old.rsv[1] >= NMIDI || old.snd >= NSOUND || old.staff > 1u
         || old.grain > 100u)
         return 0;
-    set = old;
     set.magic = SET_MAGIC;
+    for (i = 0; i < NCAROLS; i++) {
+        set.best_score[i] = old.best_score[i];
+        set.best_level[i] = old.best_level[i];
+    }
+    set.last_w1 = old.last_w1; set.last_w2 = old.last_w2;
+    set.sound_on = old.sound_on; set.leds_on = old.leds_on;
+    set.rsv[0] = old.rsv[0]; set.rsv[1] = old.rsv[1];
+    set.snd = old.snd;
+    set.env_a = old.env_a; set.env_d = old.env_d; set.env_r = old.env_r;
+    set.knob_hi[0] = old.knob_hi[0]; set.knob_hi[1] = old.knob_hi[1]; set.knob_hi[2] = old.knob_hi[2];
+    set.grain = old.grain; set.staff = old.staff;
     for (k = 0; k < 3u; k++)
         for (r = 0; r < NCAROLS; r++) {
             uint8_t v = sc_knob_nibble(k, r);
             if (v > 9u) v = 9u;
             sc_knob_set(r, k, (uint8_t)((20u * v + 9u) / 18u));   /* round(10v/9) */
         }
+    sc_speed_reset();
     return 1;
 }
 static int load_settings_v5_upgrade(void)
@@ -982,6 +1076,7 @@ static int load_settings_v5_upgrade(void)
     set.grain = old.grain; set.staff = old.staff;
     set.env_a = old.env_a; set.env_d = old.env_d; set.env_r = old.env_r;
     sc_knobs_upgrade_2bit();                 /* reads the old bytes before it rewrites them */
+    sc_speed_reset();
     return 2;
 }
 static int load_settings_v4_upgrade(void)
@@ -1366,6 +1461,15 @@ static uint32_t arr_wait(uint8_t c, uint8_t dt)
     return ms ? ms : 20u;
 }
 
+/* K4's tape factor onto the carol's sixteenth grid: level 5 leaves the waits
+ * as written, 10 halves them, 1 multiplies them by five. Never under 2 ms,
+ * so a 2x chord does not burst the frame loop. Callers guard sp > 0. */
+static uint32_t sc_wait(uint8_t c, uint8_t dt, int32_t sp)
+{
+    uint32_t ms = arr_wait(c, dt) * 5u / (uint32_t)sp;
+    return ms < 2u ? 2u : ms;
+}
+
 /* ------------------------------------------------------ background carol --- */
 /* A quiet, original arrangement of Silent Night on the waiting screens, made
  * from tracks/silent-night.txt into bed_data.h. Four cursors walk the tune,
@@ -1541,9 +1645,17 @@ static void sc_tick(uint32_t now)
     uint8_t c, dt, w, pitch, vel, len;
     uint32_t v;
     int slot;
+    int32_t sp;
     if (!ui.sc_on) return;
     for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
         if (voices[v].off_at && now >= voices[v].off_at) voice_release_slot(v);
+    sp = sc_speed_get(ui.sc_rec);
+    if (sp <= 0) {                       /* K4 has the tape stopped (level 0; the negative
+                                          * levels wait for the backwards walk): notes ring
+                                          * out, nothing new is scheduled */
+        ui.sc_next_at = now + 100u;
+        return;
+    }
     if (now < ui.sc_next_at) return;
     c = ui.carol;
     n = arr_count(c);
@@ -1565,7 +1677,7 @@ static void sc_tick(uint32_t now)
              * until the accompaniment sings the tune instead of the melody. */
             voices[slot].vel = 0.30f + 0.70f * (float)vel / 127.0f;
             voices[slot].vmix = w == 0u ? 0.75f : w == 2u ? 0.55f : 0.42f;
-            voices[slot].off_at = now + arr_wait(c, len ? len : 1u);
+            voices[slot].off_at = now + sc_wait(c, len ? len : 1u, sp);
             voices[slot].arr_class = w;             /* lead notes are stolen last */
         }
 #ifdef PLAT_HOST
@@ -1583,7 +1695,7 @@ static void sc_tick(uint32_t now)
     }
     ui.arr_idx = i;
     dt = arr_get(c, i, ui.arr_ram_dt, ARR_DT[c]);
-    ui.sc_next_at = now + arr_wait(c, dt ? dt : 1u);
+    ui.sc_next_at = now + sc_wait(c, dt ? dt : 1u, sp);
     ui.redraw = 1;
 }
 
@@ -2050,6 +2162,7 @@ static void input(void)
             } else if (k == EN_K1) sc_knob_turn(ui.sc_rec, 0u, e);
             else if (k == EN_K2) sc_knob_turn(ui.sc_rec, 1u, e);
             else if (k == EN_K3) sc_knob_turn(ui.sc_rec, 2u, e);
+            else if (k == EN_K4) sc_speed_turn(ui.sc_rec, e);
         }
     }
     if (keys != ui.keys || btn != ui.btn)
@@ -3334,18 +3447,28 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
             ttext(158, 66, &FONT_XS, TEMPO_NAME[t], C_GRAY);
         }
         /* The knobs read as candy meters, not numbers: the stripes say how
-         * far the knob is turned the way a record player's lights do. */
-        ttext(18, 88, &FONT_XS, "K1 FILTER", C_GRAY);
-        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 86, 5, 0,
+         * far the knob is turned the way a record player's lights do. K4's
+         * meter is different: it grows outward from the notch at normal
+         * speed, right for fast, left for slow, and blue past the slow half
+         * is the reverse zone (the tape stops there until the backwards
+         * walk arrives — the ring-out is all you get). */
+        ttext(18, 84, &FONT_XS, "K1 FILTER", C_GRAY);
+        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 82, 5, 0,
                   (int32_t)sc_knob_get(ui.sc_rec, 0u), 1, -1, 0);
-        ttext(18, 100, &FONT_XS, "K2 WOBBLE", C_GRAY);
-        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 98, 5, 0,
+        ttext(18, 95, &FONT_XS, "K2 WOBBLE", C_GRAY);
+        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 93, 5, 0,
                   (int32_t)sc_knob_get(ui.sc_rec, 1u), 1, -1, 0);
-        ttext(18, 112, &FONT_XS, "K3 DUST", C_GRAY);
-        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 110, 5, 0,
+        ttext(18, 106, &FONT_XS, "K3 DUST", C_GRAY);
+        candy_bar(METER10_PX, METER10_PAL, METER10_W, 84, 104, 5, 0,
                   (int32_t)sc_knob_get(ui.sc_rec, 2u), 1, -1, 0);
-        ttext(18, 124, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
-        ttext(110, 124, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
+        {
+            int32_t sp = sc_speed_get(ui.sc_rec);
+            ttext(18, 117, &FONT_XS, "K4 SPEED", C_GRAY);
+            candy_bar(METER16_PX, METER16_PAL, METER16_W, 84, 115, 4, 10,
+                      sp >= 5 ? sp - 5 : 5 - sp, sp >= 5 ? 1 : -1, 4, 0);
+        }
+        ttext(18, 127, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
+        ttext(110, 127, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
         santa_spr(198, 234, ui.sc_step / 4u + ui.frame / 8u);   /* he waves with the record */
         frosty(146, 234, ui.frame + ui.sc_step / 2u);           /* and Frosty bobs beside him */
         break;
@@ -3519,6 +3642,14 @@ void app_frame(void)
     sc_filter = sc_knob_get(ui.sc_rec, 0u);
     sc_wobble = sc_knob_get(ui.sc_rec, 1u);
     sc_dust = sc_knob_get(ui.sc_rec, 2u);
+    /* K4's tape factor for the audio: the level over 5, so 5 is 1.0x, 10 is
+     * 2.0x, 1 is 0.2x. Stopped and negative levels leave 0: the scheduler
+     * rings the notes out, and a page that is not Santa Clause never bends
+     * the game's own pitch. */
+    {
+        int32_t sp = sc_active ? sc_speed_get(ui.sc_rec) : 5;
+        sc_tape = sp > 0 ? (float)sp / 5.0f : 0.0f;
+    }
     if (ann_on())
         ann_tick(plat_ms());
     if (ui.redraw) {
@@ -3685,6 +3816,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "sc_k1")) *got = (int)sc_knob_get(ui.sc_rec, 0u);
     else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);
     else if (!strcmp(what, "sc_k3")) *got = (int)sc_knob_get(ui.sc_rec, 2u);
+    else if (!strcmp(what, "sc_k4")) *got = (int)sc_speed_get(ui.sc_rec);   /* -5..10, 5 normal */
     else if (!strcmp(what, "bed_note")) *got = bed_last_note;      /* -1 before the first note */
     else if (!strcmp(what, "bed_pos")) *got = bed_on ? (int)bed_tune.idx : -1;
     else if (!strcmp(what, "bed_wrap")) *got = (int)bed_wraps;

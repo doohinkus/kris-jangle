@@ -1,0 +1,80 @@
+# K4's tape speed in the host simulator: notes consumed in a fixed window
+# scale with the level (5 normal, 10 = 2x, 2 = 0.4x), the knob stops at both
+# ends of its scale (-5..10), and levels 0 and below schedule nothing: the
+# notes ring out and the cursor waits (the backwards walk comes later).
+# Every measurement runs on one carol: a PRESET +1/-1 pair stops the record
+# and returns to Deck the Halls with the note cursor reset to 0.
+
+wait 900
+tap SEQ
+wait 60
+expect state 9
+expect sc_k4 5
+turn K4 20
+wait 60
+expect sc_k4 10                           # clamps at 2x
+turn K4 -20
+wait 60
+expect sc_k4 -5                           # clamps at backwards at 1x
+turn K4 10
+wait 60
+expect sc_k4 5
+# normal speed: the notes the record eats in 3 s
+tap PLAY
+wait 3000
+expect arr_idx 17
+tap PLAY                                  # stop
+wait 100
+# 2x: twice as many in the same window
+turn PRESET 1
+wait 60
+turn PRESET -1
+wait 60
+expect arr_idx 0
+turn K4 5
+wait 60
+expect sc_k4 10
+tap PLAY
+wait 3000
+expect arr_idx 29                         # not exactly double 17: the 400 ms needle-drop lead is shared
+tap PLAY
+wait 100
+# 0.4x: under half
+turn PRESET 1
+wait 60
+turn PRESET -1
+wait 60
+expect arr_idx 0
+turn K4 -8
+wait 60
+expect sc_k4 2
+tap PLAY
+wait 3000
+expect arr_idx 7
+tap PLAY
+wait 100
+# stopped: the tape at level 0 schedules nothing
+turn PRESET 1
+wait 60
+turn PRESET -1
+wait 60
+expect arr_idx 0
+turn K4 -2
+wait 60
+expect sc_k4 0
+tap PLAY
+wait 3000
+expect arr_idx 0
+# and the reverse zone schedules nothing either, until the backwards walk
+turn K4 -5
+wait 60
+expect sc_k4 -5
+wait 200
+expect arr_idx 0
+tap PLAY
+wait 3000
+expect arr_idx 0
+tap PLAY                                  # and leave the page as we found it
+turn K4 10
+wait 60
+expect sc_k4 5

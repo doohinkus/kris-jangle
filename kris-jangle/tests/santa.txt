@@ -15,6 +15,7 @@ expect sc_playing 0
 expect sc_k1 0                          # 0 is no effect, 10 is the strongest
 expect sc_k2 0
 expect sc_k3 0
+expect sc_k4 5                           # K4 is the tape speed: 5 is normal, -5 backwards at 1x
 
 # The knobs clamp at both ends; they never wrap round to 0 or 10
 turn K1 12

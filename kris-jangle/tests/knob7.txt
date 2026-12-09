@@ -1,0 +1,47 @@
+# The CCR7 -> CCR8 upgrade in the host simulator: the knobs keep their
+# levels, and K4's speed word — new with CCR8 — comes in at normal speed (5)
+# for every carol. The knob stops at both ends of its own scale (-5..10) and
+# a turned level survives SAVE and a reboot. Make the fixture and run:
+#   python3 kris-jangle/tests/mk_ccr5_image.py kris-jangle/build/host/ccr7.bin ccr7
+#   FM1B_FLASH=kris-jangle/build/host/ccr7.bin kris-jangle/build/host/kris-jangle_host \
+#       kris-jangle/tests/knob7.txt kris-jangle/build/host
+
+wait 900
+expect best 550
+tap SEQ
+wait 60
+expect state 9
+expect sc_rec 1
+expect sc_k1 0                           # carol 1 keeps its CCR7 level: K1 = 0
+expect sc_k3 2                           # K3 carol 1 = 2
+expect sc_k4 5                           # the speed word is new: every carol starts normal
+turn PRESET 1                            # to carol 2
+wait 60
+expect sc_rec 2
+expect sc_k1 7                           # K1 carol 2 = 7
+turn PRESET 2                            # and around to carol 0
+wait 60
+expect sc_rec 0
+expect sc_k1 3
+expect sc_k2 5                           # K2 carol 0 = 5
+turn K4 20
+wait 60
+expect sc_k4 10                          # the knob stops at 2x, it does not wrap
+turn K4 -20
+wait 60
+expect sc_k4 -5                          # and at backwards at 1x
+tap SAVE
+wait 60
+expect dirty 0
+expect store_writes 1
+reboot
+wait 900
+tap SEQ
+wait 60
+expect sc_rec 1
+expect sc_k4 5                           # carol 1 was never turned: still normal
+expect sc_k1 0
+turn PRESET 3
+wait 60
+expect sc_rec 0
+expect sc_k4 -5                          # the turned level survives SAVE and a reboot

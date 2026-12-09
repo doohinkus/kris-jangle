@@ -302,11 +302,14 @@ run kris-pitch sh -c "$PY tools/build.py kris-jangle --host >/dev/null && \
 KH=kris-jangle/build/host    # tools/build.py kris-jangle --host writes it there
 run kris-santa sh -c "mkdir -p $KH && $KH/kris-jangle_host kris-jangle/tests/santa.txt $KH && \
     $KH/kris-jangle_host kris-jangle/tests/songs.txt $KH && \
+    $KH/kris-jangle_host kris-jangle/tests/sc_speed.txt $KH && \
     $KH/kris-jangle_host kris-jangle/tests/arrangement.txt $KH"
 run kris-knobs sh -c "mkdir -p $KH && \
     $PY kris-jangle/tests/mk_ccr5_image.py $KH/ccr5.bin && \
     FM1B_FLASH=$KH/ccr5.bin $KH/kris-jangle_host kris-jangle/tests/knob_upgrade.txt $KH && \
     $PY kris-jangle/tests/mk_ccr5_image.py $KH/ccr6.bin ccr6 && \
-    FM1B_FLASH=$KH/ccr6.bin $KH/kris-jangle_host kris-jangle/tests/knob6.txt $KH"
+    FM1B_FLASH=$KH/ccr6.bin $KH/kris-jangle_host kris-jangle/tests/knob6.txt $KH && \
+    $PY kris-jangle/tests/mk_ccr5_image.py $KH/ccr7.bin ccr7 && \
+    FM1B_FLASH=$KH/ccr7.bin $KH/kris-jangle_host kris-jangle/tests/knob7.txt $KH"
 [ $FAIL -eq 0 ] && echo "all tests passed" || echo "TESTS FAILED"
 exit $FAIL
