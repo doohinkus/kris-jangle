@@ -17,11 +17,16 @@ finish a
 whole song and it offers you the next one. For grown-ups, a music staff
 writes the notes the demo plays and you play, with their real values —
 sharps, ledger lines, bar lines — in black ink on the dusk, a miss in deep
-crimson — on by default (SELECT on the sound page turns it off). It speaks
+crimson — on by default (SELECT on the sound page turns it off). SEQ opens
+Santa Clause, a record player that performs each carol's full arrangement —
+melody, chords and bass — on sampled piano; its candy-striped K4 knob is the
+tape, so you can drag it slow, fly it fast, or run it backwards, and a
+backwards record slides the whole scene into Satan Mode's dusk with the devil
+in Frosty's place. It speaks
 to a screen reader,
 keeps your best scores, and runs in the browser emulator before you flash it.
 
-![Kris Jangle title](manual/img/screen-title.png?v=0.17.0 "Kris Jangle on the FM-1's screen")
+![Kris Jangle title](manual/img/screen-title.png?v=0.18.0 "Kris Jangle on the FM-1's screen")
 
 This is version {{VERSION}}. You install it at your own risk, and the installer can put M-VAVE's own firmware back.
 
