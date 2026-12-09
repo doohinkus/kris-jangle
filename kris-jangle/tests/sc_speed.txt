@@ -1,8 +1,8 @@
 # K4's tape speed in the host simulator: notes consumed in a fixed window
-# scale with the level (5 normal, 10 = 2x, 2 = 0.4x), the knob stops at both
-# ends of its scale (-5..10), level 0 stops the tape (notes ring out, the
-# cursor waits), and the negative levels walk the record backwards at their
-# own speed.
+# scale with the level (2x nearly doubles them, the 0.5x drag floors them),
+# the knob stops at both ends of its scale (-5..10), level 0 stops the tape
+# (notes ring out, the cursor waits), and the negative levels walk the record
+# backwards, from half speed at −1 up to full at −5.
 # Every measurement runs on one carol: a PRESET +1/-1 pair stops the record
 # and returns to Deck the Halls with the note cursor reset to 0.
 
@@ -52,7 +52,7 @@ wait 60
 expect sc_k4 2
 tap PLAY
 wait 3000
-expect arr_idx 7
+expect arr_idx 8                          # the floored drag: 0.5x, not 0.4x
 tap PLAY
 wait 100
 # stopped: the tape at level 0 schedules nothing

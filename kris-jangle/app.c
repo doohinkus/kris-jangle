@@ -1519,12 +1519,21 @@ static uint32_t arr_wait(uint8_t c, uint8_t dt)
     return ms ? ms : 20u;
 }
 
-/* K4's tape factor onto the carol's sixteenth grid: level 5 leaves the waits
- * as written, 10 halves them, 1 multiplies them by five. Never under 2 ms,
- * so a 2x chord does not burst the frame loop. Callers guard sp > 0. */
-static uint32_t sc_wait(uint8_t c, uint8_t dt, int32_t sp)
+/* K4's tempo in tenths: the level over 5, floored at 0.5x -- neither forward
+ * drag nor reverse crawl ever dies into a near-stop. Callers guard level 0,
+ * the true stop. */
+static uint32_t sc_tempo(int32_t sp)
 {
-    uint32_t ms = arr_wait(c, dt) * 5u / (uint32_t)sp;
+    uint32_t m = (uint32_t)(sp < 0 ? -sp : sp) * 2u;
+    return m < 5u ? 5u : m;
+}
+
+/* K4's tape factor onto the carol's sixteenth grid: tempo in tenths, so 10
+ * leaves the waits as written, 20 halves them, 5 doubles them and never
+ * beyond. Never under 2 ms, so a 2x chord does not burst the frame loop. */
+static uint32_t sc_wait(uint8_t c, uint8_t dt, uint32_t tempo)
+{
+    uint32_t ms = arr_wait(c, dt) * 10u / tempo;
     return ms < 2u ? 2u : ms;
 }
 
@@ -1703,7 +1712,8 @@ static void sc_tick(uint32_t now)
     uint8_t c, dt, w, pitch, vel, len;
     uint32_t v, ms;
     int slot;
-    int32_t sp, rate;
+    int32_t sp;
+    uint32_t rate;
     int back;
     if (!ui.sc_on) return;
     for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
@@ -1716,7 +1726,8 @@ static void sc_tick(uint32_t now)
     }
     back = sp < 0;                       /* the blue zone: the record runs backwards,
                                           * at the speed the level's size says */
-    rate = back ? -sp : sp;
+    rate = sc_tempo(sp);                 /* tenths, floored at 0.5x: the tape drags and
+                                          * flips, but never crawls to a near-stop */
     if (now < ui.sc_next_at) return;
     c = ui.carol;
     n = arr_count(c);
@@ -1752,7 +1763,7 @@ static void sc_tick(uint32_t now)
                  * per millisecond of nominal step. */                voices[slot].s_rev = 1u;
                 voices[slot].s_w = (float)ms * 0.001f;
                 {
-                    float rv = fm_sqrtf((float)rate / 5.0f);
+                    float rv = fm_sqrtf((float)rate / 10.0f);
                     uint32_t pos = (uint32_t)((float)ms * rv * 44.1f
                                               * (float)voices[slot].s_step / 65536.0f);
                     if (pos > voices[slot].s_len - 1u)
@@ -1760,7 +1771,7 @@ static void sc_tick(uint32_t now)
                     voices[slot].s_idx = pos;
                     voices[slot].s_frac = 0u;
                 }
-            } else if (voices[slot].s_data && rate < 5u && len > 1u) {
+            } else if (voices[slot].s_data && rate < 10u && len > 1u) {
                 /* A slowed, sustained note: the pitch-stretched clip runs out
                  * long before the stretched slot, and the note used to vanish
                  * into silence mid-phrase -- the "quieter and quieter, then
@@ -3592,7 +3603,7 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
             if (ui.sc_on && sp != 0) {         /* the stripes move like the tape:
                                                 * the phase walks the pattern, so a
                                                 * rising phase runs it leftward */
-                ph = (int32_t)(((uint32_t)ui.frame * (uint32_t)(sp > 0 ? sp : -sp) / 5u) % 12u);
+                ph = (int32_t)(((uint32_t)ui.frame * sc_tempo(sp) / 10u) % 12u);
                 if (sp > 0)
                     ph = (12 - ph) % 12;       /* forward runs rightward, reverse leftward */
             }
@@ -3779,16 +3790,14 @@ void app_frame(void)
     sc_filter = sc_knob_get(ui.sc_rec, 0u);
     sc_wobble = sc_knob_get(ui.sc_rec, 1u);
     sc_dust = sc_knob_get(ui.sc_rec, 2u);
-    /* K4's tape factor for the audio: the square root of the level's SIZE over
-     * 5. The scheduler still runs the true tape rate (0.2x is really five
-     * times as long), but the pitch rides a compressed curve: sqrt(0.2) =
-     * 0.45 puts a dragged note an octave down -- audible on the FM-1's
-     * speaker -- where the raw rate put it two octaves down, under it. Level
-     * 0 is 0: stopped tape holds the note until the release. A page that is
-     * not Santa Clause never bends the game's own pitch. */
+    /* K4's tape factor for the audio: the square root of the floored tempo
+     * (sc_tempo, tenths) -- half tempo sounds about a fifth down, and since
+     * the tempo itself never drags below half, nothing sinks under the
+     * speaker. Level 0 is 0: stopped tape holds the note until the release.
+     * A page that is not Santa Clause never bends the game's own pitch. */
     {
         int32_t sp = sc_active ? sc_speed_get(ui.sc_rec) : 5;
-        sc_tape = fm_sqrtf((float)(sp < 0 ? -sp : sp) / 5.0f);
+        sc_tape = sp == 0 ? 0.0f : fm_sqrtf((float)sc_tempo(sp) / 10.0f);
         /* The devil's touch: on while the record really runs backwards, and
          * back to Christmas the moment it stops or turns forward. Stamping
          * the entrance frame gives the devil his wave-then-rest cadence,

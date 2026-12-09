@@ -57,13 +57,15 @@ meters in snowed-over tracks (art/meter10.png, art/meter16.png). K1 sweeps smoot
 through a resonant middle, to a thin high-pass; K2 adds slow tape wow with
 flutter, bending the pitch of the sampled notes themselves; K3 adds hiss and
 crackle. K4 is the tape's own speed, −5 to 10 with 5 the written tempo: 6–10
-play faster and pull the pitch up with them (10 is 2x), 4–1 drag it down, 0
-stops the tape, and the blue cells past the slow half, −1 to −5, run the
-record backwards at their own speed (a flipped tape starts with the song's
+play faster and pull the pitch up with them (10 is 2x), 4–1 drag down to a
+floor of half speed — never a near-stop crawl; 0 stops the tape, and the blue
+cells past the slow half, −1 to −5, run the
+record backwards, from half speed at −1 (it enters moving, never dying) up to
+full at −5 (a flipped tape starts with the song's
 closing chords, and each note swells into its own strike: the piano clip
 reads backwards too). The pitch follows a gentler curve than the tempo —
-roughly its square root, so half speed sounds about an octave lower and
-double about a fifth higher and a dragged note stays inside what the
+roughly its square root, and because the tempo floors at half, the deepest
+drop is about a fifth — so every dragged note stays inside what the
 speaker can actually put out; a slowed note whose clip runs out keeps
 sounding, its own tail looping under the head until the next one arrives. Run it backwards and the page flips to Satan
 Mode's look — hell's sky, ember snow, the devil where Frosty stood — until
