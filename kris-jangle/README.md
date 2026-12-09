@@ -60,7 +60,8 @@ crackle. K4 is the tape's own speed, −5 to 10 with 5 the written tempo: 6–10
 play faster and pull the pitch up with them (10 is 2x), 4–1 drag it down, 0
 stops the tape, and the blue cells past the slow half, −1 to −5, run the
 record backwards at their own speed (a flipped tape starts with the song's
-closing chords). Its meter fills outward from a notch at normal, and its
+closing chords, and each note swells into its own strike: the piano clip
+reads backwards too). Its meter fills outward from a notch at normal, and its
 stripes scroll with the record while one plays. While the song plays the same knobs wear the picture too: K1
 softens or thins it, K2 bends the scanlines and K3 snows on it, as on an old
 television. SAVE keeps each carol's knobs and its speed. The record rides the ALGO tempo
@@ -153,6 +154,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tests/bed.txt` | The background carol: it waits out Santa's intro and the LEVEL CLEAR phrase, stops for LISTEN/YOUR TURN, returns on RESULT, wraps its 20-second loop, and is audible in a captured WAV |
 | `tests/santa.txt` | Santa Clause: SEQ opens it, PRESET picks a carol, PLAY starts/stops, K1/K2/K3 change the wear, K4 starts at normal speed, and SAVE keeps the knobs per carol through a reboot |
 | `tests/sc_speed.txt` | K4's tape speed: notes consumed in a fixed window scale with the level (2x nearly doubles them, 0.4x drags), the knob clamps at −5 and 10, level 0 stops the tape, and the negative levels walk the cursor backwards through the record |
+| `tests/sc_tape.txt` | The flipped tape's tails: a two-event RAM arrangement played forwards and backwards, with rev_voices proving which reading the live notes use and tape-fwd/tape-rev.wav showing the mirrored shape (attack-and-decay vs swell-into-the-strike) |
 | `tests/songs.txt` | A SysEx frame loads an edited song into a carol slot in RAM; the loaded notes and the game's chords play |
 | `tests/tempo.txt` | The sound page's ALGO knob cycles 1x/1.25x/1.5x demo speed (1.5x by default), kept with SAVE, and the faster demo really finishes sooner |
 | `tests/melt.txt` | Frosty melts as you miss: one miss slumps him, two leave him a puddle, a new turn puts him back together |

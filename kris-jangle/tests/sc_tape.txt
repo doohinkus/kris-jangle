@@ -1,0 +1,42 @@
+# The flipped tape's tails in the host simulator. A tiny RAM arrangement (op
+# 0x02): one long lead note (16 sixteenth notes) and a quiet filler closing
+# the loop, so forwards and backwards take the same written length — and the
+# WAVs show the mirror: forwards attacks loud and decays (tape-fwd.wav),
+# backwards swells from quiet and lands the strike right at the release
+# (tape-rev.wav). rev_voices tells which reading the sounding notes use.
+
+wait 800
+sysex F0 7D 53 02 01 00 01 30 30 34 30 31 30 36 30 30 20 31 30 34 30 30 31 32 30 31 F7
+expect song_loaded 2
+expect arr_n 2
+tap SEQ
+wait 60
+expect state 9
+expect sc_k4 5
+# forwards: notes sound, none read backwards
+wav tape-fwd.wav
+tap PLAY
+wait 900
+expect rev_voices 0
+wait 2300
+wavstop
+tap PLAY                                  # stop
+wait 200
+turn PRESET 1
+wait 60
+turn PRESET -1                             # carol 1 again, cursor at 0
+wait 60
+turn K4 -10                                # -5: backwards at 1x
+wait 60
+expect sc_k4 -5
+wav tape-rev.wav
+tap PLAY
+wait 900
+expect rev_voices >0                       # the sounding note is a reversed one
+wait 2300
+wavstop
+tap PLAY
+wait 200
+turn K4 10                                 # normal speed again
+wait 60
+expect sc_k4 5

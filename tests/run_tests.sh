@@ -303,6 +303,7 @@ KH=kris-jangle/build/host    # tools/build.py kris-jangle --host writes it there
 run kris-santa sh -c "mkdir -p $KH && $KH/kris-jangle_host kris-jangle/tests/santa.txt $KH && \
     $KH/kris-jangle_host kris-jangle/tests/songs.txt $KH && \
     $KH/kris-jangle_host kris-jangle/tests/sc_speed.txt $KH && \
+    $KH/kris-jangle_host kris-jangle/tests/sc_tape.txt $KH && \
     $KH/kris-jangle_host kris-jangle/tests/arrangement.txt $KH"
 run kris-knobs sh -c "mkdir -p $KH && \
     $PY kris-jangle/tests/mk_ccr5_image.py $KH/ccr5.bin && \

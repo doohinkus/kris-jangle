@@ -336,6 +336,8 @@ typedef struct {
     const uint8_t *s_data;
     uint32_t s_idx, s_frac, s_step, s_len;
     uint8_t s_w16;                       /* 1: the clip is signed 16-bit LE */
+    uint8_t s_rev;                       /* 1: the clip reads backwards (K4's flipped tape) */
+    float s_w;                           /* the note's written length in seconds: the mirror window */
     float s_lp, s_k;
 } voice_t;
 static voice_t voices[NVOICES];
@@ -493,6 +495,8 @@ static int voice_on(int32_t note, uint32_t vel, uint8_t timbre, uint8_t held)
     voices[best].s_step = 0;
     voices[best].s_len = 0;
     voices[best].s_w16 = 0;
+    voices[best].s_rev = 0;
+    voices[best].s_w = 0.0f;
     voices[best].s_lp = 0.0f;
     voices[best].s_k = 0.0f;
     if (timbre == TIM_PIANO || timbre == TIM_FLUTE || timbre == TIM_SAX) {
@@ -693,6 +697,15 @@ static float sc_sat_peak;                  /* the loudest pre-soft-clip sum whil
 static uint32_t sc_sat_over, sc_sat_tot;   /* samples the soft clip bent, and all it saw */
 #endif
 
+/* One clip sample of a sampled voice, 8-bit unsigned or 16-bit signed LE.
+ * always_inline: the audio render runs from RAM and may not call out. */
+static inline __attribute__((always_inline)) float samp_at(const voice_t *vc, uint32_t i)
+{
+    if (vc->s_w16)
+        return (float)(int32_t)(int16_t)(vc->s_data[2u*i] | (vc->s_data[2u*i+1u] << 8)) / 32768.0f;
+    return ((float)vc->s_data[i] - 128.0f) / 128.0f;
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, v;
@@ -784,34 +797,49 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                         break;
                     }
                     {
-                        float dec = fm_exp2f(-vc->age * (0.5f + dfact * 0.5f));
+                        float k = 0.5f + dfact * 0.5f;
+                        /* A flipped tape swells into the clip's strike at the
+                         * head instead of decaying from its tail: the same
+                         * shaping, mirrored around the written length, and it
+                         * rests at full level once the window is over (the
+                         * release fades it, right after the struck peak). */
+                        float dec = vc->s_rev ? (vc->age < vc->s_w ? fm_exp2f(-(vc->s_w - vc->age) * k) : 1.0f)
+                                              : fm_exp2f(-vc->age * k);
                         uint32_t step = sc_pm == 1.0f ? vc->s_step
                                                   : (uint32_t)((float)vc->s_step * sc_pm);
                         float samp = 0.0f;
                         if (step == 0) step = 1;
-                        if (vc->s_idx < vc->s_len) {
+                        if (vc->s_rev ? vc->s_idx > 0u : vc->s_idx < vc->s_len) {
                             float f = (float)vc->s_frac / 65536.0f;
                             uint32_t tot = vc->s_frac + step;
-                            uint32_t ia = vc->s_idx, ib = vc->s_idx + 1u;
+                            uint32_t ia = vc->s_idx, ib;
                             float a, b;
-                            vc->s_idx += tot >> 16;
-                            vc->s_frac = tot & 0xFFFFu;
-                            if (ib >= vc->s_len) ib = ia;
-                            if (vc->s_w16) {
-                                a = (float)(int32_t)(int16_t)(vc->s_data[2u*ia] | (vc->s_data[2u*ia+1u] << 8)) / 32768.0f;
-                                b = (float)(int32_t)(int16_t)(vc->s_data[2u*ib] | (vc->s_data[2u*ib+1u] << 8)) / 32768.0f;
+                            if (vc->s_rev) {
+                                ib = ia - 1u;                     /* the guard leaves s_idx > 0 */
+                                if ((tot >> 16) > ia) {           /* the head passes sample 0 */
+                                    vc->s_idx = 0u;
+                                    vc->s_frac = 0u;
+                                } else {
+                                    vc->s_idx = ia - (tot >> 16);
+                                    vc->s_frac = tot & 0xFFFFu;
+                                }
                             } else {
-                                a = ((float)vc->s_data[ia] - 128.0f) / 128.0f;
-                                b = ((float)vc->s_data[ib] - 128.0f) / 128.0f;
+                                ib = ia + 1u;
+                                vc->s_idx += tot >> 16;
+                                vc->s_frac = tot & 0xFFFFu;
+                                if (ib >= vc->s_len) ib = ia;
                             }
+                            a = samp_at(vc, ia);
+                            b = samp_at(vc, ib);
                             samp = (a + (b - a) * f) * 0.65f;
                             /* one-pole, then use the filtered value: the clip's
                              * top octaves are the harsh part of a fast read */
                             vc->s_lp += vc->s_k * (samp - vc->s_lp);
                             samp = vc->s_lp;
                         } else {
-                            vc->s_idx = vc->s_len;   /* clip over: the envelope tail is all that is left */
-                            vc->s_lp *= 0.85f;       /* the filter's last charge rings out, not a hard stop */
+                            if (!vc->s_rev)
+                                vc->s_idx = vc->s_len;    /* clip over: the envelope tail is all that is left */
+                            vc->s_lp *= 0.85f;            /* the filter's last charge rings out, not a hard stop */
                             samp = vc->s_lp;
                         }
                         vs += samp * ramp * dec * vc->vel;
@@ -1643,7 +1671,7 @@ static void sc_tick(uint32_t now)
 {
     uint16_t n, i;
     uint8_t c, dt, w, pitch, vel, len;
-    uint32_t v;
+    uint32_t v, ms;
     int slot;
     int32_t sp, rate;
     int back;
@@ -1683,7 +1711,26 @@ static void sc_tick(uint32_t now)
              * until the accompaniment sings the tune instead of the melody. */
             voices[slot].vel = 0.30f + 0.70f * (float)vel / 127.0f;
             voices[slot].vmix = w == 0u ? 0.75f : w == 2u ? 0.55f : 0.42f;
-            voices[slot].off_at = now + sc_wait(c, len ? len : 1u, rate);
+            ms = sc_wait(c, len ? len : 1u, rate);
+            voices[slot].off_at = now + ms;
+            if (back && voices[slot].s_data) {
+                /* Stage D: put the tape head at the far end of this note's
+                 * excerpt, so reading backwards lands the clip's strike,
+                 * at sample 0, exactly when the note releases. At tape rate
+                 * r the excerpt's span is r times the seconds, in clip
+                 * samples 44.1 per ms per nominal step. */
+                voices[slot].s_rev = 1u;
+                voices[slot].s_w = (float)ms * 0.001f;
+                {
+                    float r = (float)rate / 5.0f;
+                    uint32_t pos = (uint32_t)((float)ms * r * 44.1f
+                                              * (float)voices[slot].s_step / 65536.0f);
+                    if (pos > voices[slot].s_len - 1u)
+                        pos = voices[slot].s_len - 1u;
+                    voices[slot].s_idx = pos;
+                    voices[slot].s_frac = 0u;
+                }
+            }
             voices[slot].arr_class = w;             /* lead notes are stolen last */
         }
 #ifdef PLAT_HOST
@@ -3843,6 +3890,12 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);
     else if (!strcmp(what, "sc_k3")) *got = (int)sc_knob_get(ui.sc_rec, 2u);
     else if (!strcmp(what, "sc_k4")) *got = (int)sc_speed_get(ui.sc_rec);   /* -5..10, 5 normal */
+    else if (!strcmp(what, "rev_voices")) {   /* live notes reading their clip backwards */
+        uint32_t i, n = 0;
+        for (i = 0; i < NVOICES; i++)
+            if (voices[i].note >= 0 && voices[i].s_rev) n++;
+        *got = (int)n;
+    }
     else if (!strcmp(what, "bed_note")) *got = bed_last_note;      /* -1 before the first note */
     else if (!strcmp(what, "bed_pos")) *got = bed_on ? (int)bed_tune.idx : -1;
     else if (!strcmp(what, "bed_wrap")) *got = (int)bed_wraps;
