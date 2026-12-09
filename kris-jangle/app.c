@@ -805,8 +805,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                          * tape rate, so the shaping has to run in tape seconds
                          * too -- in real time a 0.2x note faded to nothing two
                          * seconds into a five-second one, which is the "muted
-                         * slow mode" this replaced. A stopped tape (tp 0) holds
-                         * the level until off_at releases. */
+                         * slow mode" this replaced. (The tempo now floors at
+                         * 0.4x, so tp is at worst ~0.63.) */
                         float tp = sc_tape;
                         /* A flipped tape swells into the clip's strike at the
                          * head instead of decaying from its tail: the same
@@ -1519,18 +1519,20 @@ static uint32_t arr_wait(uint8_t c, uint8_t dt)
     return ms ? ms : 20u;
 }
 
-/* K4's tempo in tenths: the level over 5, floored at 0.5x -- neither forward
- * drag nor reverse crawl ever dies into a near-stop. Callers guard level 0,
- * the true stop. */
+/* K4's tempo in tenths: twice the level, floored at 4 -- 0.4x. The scale is
+ * one continuous velocity curve now: level 0 is not a stop, it is the floor,
+ * so the slow-to-reverse transition flips direction at the slowest real
+ * speed instead of passing through a dead zone the player heard as muting. */
 static uint32_t sc_tempo(int32_t sp)
 {
     uint32_t m = (uint32_t)(sp < 0 ? -sp : sp) * 2u;
-    return m < 5u ? 5u : m;
+    return m < 4u ? 4u : m;
 }
 
 /* K4's tape factor onto the carol's sixteenth grid: tempo in tenths, so 10
- * leaves the waits as written, 20 halves them, 5 doubles them and never
- * beyond. Never under 2 ms, so a 2x chord does not burst the frame loop. */
+ * leaves the waits as written, 20 halves them, 4 makes them two and a half
+ * times as long and never beyond. Never under 2 ms, so a 2x chord does not
+ * burst the frame loop. */
 static uint32_t sc_wait(uint8_t c, uint8_t dt, uint32_t tempo)
 {
     uint32_t ms = arr_wait(c, dt) * 10u / tempo;
@@ -1719,11 +1721,6 @@ static void sc_tick(uint32_t now)
     for (v = 0; v < NVOICES; v++)        /* written note over: fade it, by slot */
         if (voices[v].off_at && now >= voices[v].off_at) voice_release_slot(v);
     sp = sc_speed_get(ui.sc_rec);
-    if (sp == 0) {                       /* K4 at zero: the tape stops. Notes ring
-                                          * out, nothing new is scheduled */
-        ui.sc_next_at = now + 100u;
-        return;
-    }
     back = sp < 0;                       /* the blue zone: the record runs backwards,
                                           * at the speed the level's size says */
     rate = sc_tempo(sp);                 /* tenths, floored at 0.5x: the tape drags and
@@ -3600,7 +3597,7 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
             int32_t sp = sc_speed_get(ui.sc_rec);
             int32_t ph = 0;
             ttext(18, 117, &FONT_XS, "K4 SPEED", C_GRAY);
-            if (ui.sc_on && sp != 0) {         /* the stripes move like the tape:
+            if (ui.sc_on) {                   /* the stripes move like the tape:
                                                 * the phase walks the pattern, so a
                                                 * rising phase runs it leftward */
                 ph = (int32_t)(((uint32_t)ui.frame * sc_tempo(sp) / 10u) % 12u);
@@ -3791,13 +3788,14 @@ void app_frame(void)
     sc_wobble = sc_knob_get(ui.sc_rec, 1u);
     sc_dust = sc_knob_get(ui.sc_rec, 2u);
     /* K4's tape factor for the audio: the square root of the floored tempo
-     * (sc_tempo, tenths) -- half tempo sounds about a fifth down, and since
-     * the tempo itself never drags below half, nothing sinks under the
-     * speaker. Level 0 is 0: stopped tape holds the note until the release.
-     * A page that is not Santa Clause never bends the game's own pitch. */
+     * (sc_tempo, tenths). The tempo never drops below 0.4x and the pitch
+     * never below about a fifth -- the scale has no dead stop any more:
+     * level 0 is the floor, and the slow-to-reverse transition is a
+     * direction flip, not silence. A page that is not Santa Clause never
+     * bends the game's own pitch. */
     {
         int32_t sp = sc_active ? sc_speed_get(ui.sc_rec) : 5;
-        sc_tape = sp == 0 ? 0.0f : fm_sqrtf((float)sc_tempo(sp) / 10.0f);
+        sc_tape = fm_sqrtf((float)sc_tempo(sp) / 10.0f);
         /* The devil's touch: on while the record really runs backwards, and
          * back to Christmas the moment it stops or turns forward. Stamping
          * the entrance frame gives the devil his wave-then-rest cadence,

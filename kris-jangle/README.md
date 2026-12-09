@@ -58,16 +58,16 @@ through a resonant middle, to a thin high-pass; K2 adds slow tape wow with
 flutter, bending the pitch of the sampled notes themselves; K3 adds hiss and
 crackle. K4 is the tape's own speed, −5 to 10 with 5 the written tempo: 6–10
 play faster and pull the pitch up with them (10 is 2x), 4–1 drag down to a
-floor of half speed — never a near-stop crawl; 0 stops the tape, and the blue
-cells past the slow half, −1 to −5, run the
-record backwards, from half speed at −1 (it enters moving, never dying) up to
-full at −5 (a flipped tape starts with the song's
-closing chords, and each note swells into its own strike: the piano clip
-reads backwards too). The pitch follows a gentler curve than the tempo —
-roughly its square root, and because the tempo floors at half, the deepest
-drop is about a fifth — so every dragged note stays inside what the
-speaker can actually put out; a slowed note whose clip runs out keeps
-sounding, its own tail looping under the head until the next one arrives. Run it backwards and the page flips to Satan
+floor of 0.4x, and 0 holds that same floor — the scale has no dead stop, so
+the trip from slow into reverse flips direction at the slowest real speed
+instead of passing through silence. The blue cells, −1 to −5, run the record
+backwards, from the floor at −1 up to full at −5 (a flipped tape starts with
+the song's closing chords, and each note swells into its own strike: the
+piano clip reads backwards too). The pitch follows the square root of the
+floored tempo — the deepest drop is about a fifth — so every dragged note
+stays inside what the speaker can put out, and a slowed note whose clip runs
+out keeps sounding, its own tail looping under the head until the next one
+arrives. Run it backwards and the page flips to Satan
 Mode's look — hell's sky, ember snow, the devil where Frosty stood — until
 the tape stops or turns forward. Its meter fills outward from a notch at normal, and its
 stripes scroll with the record while one plays. While the song plays the same knobs wear the picture too: K1
@@ -161,7 +161,7 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the waiting-screen bed flag, saving, three misses → Grump Mode |
 | `tests/bed.txt` | The background carol: it waits out Santa's intro and the LEVEL CLEAR phrase, stops for LISTEN/YOUR TURN, returns on RESULT, wraps its 20-second loop, and is audible in a captured WAV |
 | `tests/santa.txt` | Santa Clause: SEQ opens it, PRESET picks a carol, PLAY starts/stops, K1/K2/K3 change the wear, K4 starts at normal speed, and SAVE keeps the knobs per carol through a reboot |
-| `tests/sc_speed.txt` | K4's tape speed: notes consumed in a fixed window scale with the level (2x nearly doubles them, 0.4x drags), the knob clamps at −5 and 10, level 0 stops the tape, and the negative levels walk the cursor backwards through the record |
+| `tests/sc_speed.txt` | K4's tape speed: notes consumed in a fixed window scale with the level (2x nearly doubles them, the floor drags them), the knob clamps at −5 and 10, levels 0..2 share the 0.4x floor (no dead stop: the slow-to-reverse transition flips direction, not volume), and the negative levels walk the cursor backwards through the record |
 | `tests/sc_tape.txt` | The flipped tape's tails: a two-event RAM arrangement played forwards and backwards, with rev_voices proving which reading the live notes use and tape-fwd/tape-rev.wav showing the mirrored shape (attack-and-decay vs swell-into-the-strike) |
 | `tests/songs.txt` | A SysEx frame loads an edited song into a carol slot in RAM; the loaded notes and the game's chords play |
 | `tests/tempo.txt` | The sound page's ALGO knob cycles 1x/1.25x/1.5x demo speed (1.5x by default), kept with SAVE, and the faster demo really finishes sooner |
