@@ -1259,6 +1259,8 @@ static struct {
     uint32_t songdone_at;                   /* when the song was finished: the celebration, then the badge */
     uint8_t redraw;
     uint8_t sc_rec, sc_prev_carol, sc_on;             /* Santa Clause: song, game's song, playing */
+    uint8_t sc_flip;                   /* 1 while the record runs backwards: the devil's touch */
+    uint32_t sc_flip_at;               /* the frame the flip engaged: the devil's entrance */
     uint32_t sc_step, sc_next_at;                     /* the song's note clock */
     uint8_t song_loaded, song_notes[SONG_N][SONG_LEN], song_dur[SONG_N][SONG_LEN];
     uint8_t song_bass[SONG_N][SONG_BASS_N][2];        /* RAM-only song overrides from SysEx */
@@ -2738,6 +2740,14 @@ static void devil_spr(int32_t x, int32_t yb, uint32_t ph)
                 DEVIL_PX + frame * (uint32_t)(DEVIL_W * DEVIL_H),
                 DEVIL_PAL, DEVIL_W, DEVIL_H, 1, 0);
 }
+/* Satan Mode's colours, worn by anything that runs backwards too: the
+ * record in reverse borrows the devil's whole look — hell's sky, ember
+ * snow, the devil in Frosty's place — for exactly as long as the tape
+ * runs leftward. One switch, because Satan Mode already was one. */
+static int sc_hell(void)
+{
+    return ui.satan || ui.sc_flip;
+}
 static void snowfall(uint32_t ph)
 {
     /* 24 flakes, two speeds, two sizes, drifting sideways; on every screen.
@@ -2747,7 +2757,7 @@ static void snowfall(uint32_t ph)
         int32_t x = (int32_t)((i * 97u + ph / (i & 1u ? 1u : 2u)) % 240u);
         int32_t y = (int32_t)((i * 61u + ph * (i & 1u ? 1u : 2u)) % 240u);
         int32_t sz = (i % 3u) ? 1 : 2;
-        uint16_t c = ui.satan ? ((i % 4u) ? RGB(255, 120, 40) : RGB(255, 210, 90))
+        uint16_t c = sc_hell() ? ((i % 4u) ? RGB(255, 120, 40) : RGB(255, 210, 90))
                               : ((i % 4u) ? C_GRAY : C_WHITE);
         rrect(x, y, sz, sz, c);
     }
@@ -2774,7 +2784,7 @@ static const uint16_t HELL_COL[SKY_BANDS] = {
 };
 static void sky(uint32_t ph)
 {
-    const uint16_t *cols = ui.satan ? HELL_COL : SKY_COL;
+    const uint16_t *cols = sc_hell() ? HELL_COL : SKY_COL;
     uint32_t i;
     for (i = 0; i < SKY_BANDS; i++)
         rrect(0, (int32_t)i * SKY_BAND, 240, SKY_BAND, cols[i]);
@@ -2785,7 +2795,7 @@ static void sky(uint32_t ph)
         int32_t y = (int32_t)((i * 29u + 7u) % 70u);
         if (((ph / 90u) + i) % 5u == 0u)
             continue;                   /* the slow blink: off for a while */
-        rrect(x, y, 1, 1, ui.satan ? RGB(255, 170, 60) : C_WHITE);
+        rrect(x, y, 1, 1, sc_hell() ? RGB(255, 170, 60) : C_WHITE);
     }
 }
 
@@ -3569,7 +3579,12 @@ if ((ui.frame / 60u) & 1u)   /* blink ~1 Hz: on for a second, off for a second *
         ttext(18, 127, &FONT_XS, ui.sc_on ? "PLAY: STOP" : "PLAY: START", RGB(120, 255, 140));
         ttext(110, 127, &FONT_XS, "PRESET: SONG", RGB(255, 200, 60));
         santa_spr(198, 234, ui.sc_step / 4u + ui.frame / 8u);   /* he waves with the record */
-        frosty(146, 234, ui.frame + ui.sc_step / 2u);           /* and Frosty bobs beside him */
+        if (ui.sc_flip)
+            devil_spr(146, 234, ui.frame - ui.sc_flip_at);      /* backwards: the devil takes
+                                                                 * Frosty's ground, his own
+                                                                 * wave-then-rest cadence */
+        else
+            frosty(146, 234, ui.frame + ui.sc_step / 2u);      /* and Frosty bobs beside him */
         break;
     }
     default:
@@ -3751,6 +3766,16 @@ void app_frame(void)
     {
         int32_t sp = sc_active ? sc_speed_get(ui.sc_rec) : 5;
         sc_tape = fm_sqrtf((float)(sp < 0 ? -sp : sp) / 5.0f);
+        /* The devil's touch: on while the record really runs backwards, and
+         * back to Christmas the moment it stops or turns forward. Stamping
+         * the entrance frame gives the devil his wave-then-rest cadence,
+         * the same one Satan Mode opens with. */
+        if (sp < 0 && sc_active) {
+            if (!ui.sc_flip)
+                ui.sc_flip_at = ui.frame;
+            ui.sc_flip = 1u;
+        } else
+            ui.sc_flip = 0u;
     }
     if (ann_on())
         ann_tick(plat_ms());
@@ -3919,6 +3944,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "sc_k2")) *got = (int)sc_knob_get(ui.sc_rec, 1u);
     else if (!strcmp(what, "sc_k3")) *got = (int)sc_knob_get(ui.sc_rec, 2u);
     else if (!strcmp(what, "sc_k4")) *got = (int)sc_speed_get(ui.sc_rec);   /* -5..10, 5 normal */
+    else if (!strcmp(what, "sc_flip")) *got = (int)ui.sc_flip;              /* the devil's touch */
     else if (!strcmp(what, "rev_voices")) {   /* live notes reading their clip backwards */
         uint32_t i, n = 0;
         for (i = 0; i < NVOICES; i++)

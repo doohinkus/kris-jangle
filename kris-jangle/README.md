@@ -64,7 +64,9 @@ closing chords, and each note swells into its own strike: the piano clip
 reads backwards too). The pitch follows a gentler curve than the tempo —
 roughly its square root, so half speed sounds about an octave lower and
 double about a fifth higher and a dragged note stays inside what the
-speaker can actually put out. Its meter fills outward from a notch at normal, and its
+speaker can actually put out. Run it backwards and the page flips to Satan
+Mode's look — hell's sky, ember snow, the devil where Frosty stood — until
+the tape stops or turns forward. Its meter fills outward from a notch at normal, and its
 stripes scroll with the record while one plays. While the song plays the same knobs wear the picture too: K1
 softens or thins it, K2 bends the scanlines and K3 snows on it, as on an old
 television. SAVE keeps each carol's knobs and its speed. The record rides the ALGO tempo

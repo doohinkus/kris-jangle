@@ -38,6 +38,7 @@ expect sc_k4 10
 tap PLAY
 wait 3000
 expect arr_idx 29                         # not exactly double 17: the 400 ms needle-drop lead is shared
+expect sc_flip 0                          # forward, even at 2x, stays Christmas
 tap PLAY
 wait 100
 # 0.4x: under half
@@ -66,6 +67,8 @@ expect sc_k4 0
 tap PLAY
 wait 3000
 expect arr_idx 0
+tap PLAY                                  # stop again: every later section starts from stopped
+wait 100
 # and the reverse zone walks the record backwards: the cursor came down
 # through the loop join, so it sits below the note count by the events played
 turn K4 -5
@@ -73,8 +76,12 @@ wait 60
 expect sc_k4 -5
 tap PLAY
 wait 3000
-expect arr_idx 86                         # the closing chords come first now: 0, 88, 87
+expect arr_idx 70                         # 19 events down from the join: 0, 88, 87 ...
+expect sc_flip 1                          # and the devil's touch is on: hell sky, embers,
+shot sc-flip.png                          # the devil on Frosty's ground
 tap PLAY                                  # stop and leave the page as we found it
+wait 100
+expect sc_flip 0                          # released: Christmas snaps back
 wait 100
 turn K4 10
 wait 60
