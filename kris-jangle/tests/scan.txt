@@ -13,6 +13,7 @@ expect carol 0
 tap LFO
 wait 100
 expect state 7
+expect ambient 1                         # opened from the title, a menu: its music plays on
 expect qr_carol 0
 expect qr_level 1
 expect qr_variant 0
@@ -60,6 +61,7 @@ expect level 1
 tap LFO
 wait 100
 expect state 7
+expect ambient 0                         # opened mid-game: no menu music
 expect qr_carol 0
 expect qr_level 1
 expect qr_variant 0

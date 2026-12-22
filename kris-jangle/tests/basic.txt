@@ -91,7 +91,7 @@ expect score 725                         # 100 + 125 + 150, +250 level, +100 per
 expect combo 3
 expect perfect 1
 expect new_best 1
-expect ambient 1
+expect ambient 0                         # LEVEL CLEAR is the game's: no menu music
 # the level clear is the confetti and the carol's HOOK -- Jingle Bells'
 # "jingle all the way" refrain, 20 eighths of it, ~2.4 s at 1.5x -- on
 # piano with the score's few notes under it; Santa's jingle is for the
