@@ -367,7 +367,7 @@ static uint8_t snd_timbre(uint8_t id)
 }
 static float gain_now;
 
-/* The waiting screens want the background carol (bed_data.h, made from
+/* The menus want the background carol (bed_data.h, made from
  * tracks/silent-night.txt). app_frame sets the wish and runs the sequencer;
  * this stays as a flag because the host test's `ambient` key reports it. */
 static volatile uint8_t amb_want;
@@ -1543,10 +1543,10 @@ static uint32_t sc_wait(uint8_t c, uint8_t dt, uint32_t tempo)
 }
 
 /* ------------------------------------------------------ background carol --- */
-/* A quiet, original arrangement of Silent Night on the waiting screens, made
+/* A quiet, original arrangement of Silent Night on the menus, made
  * from tracks/silent-night.txt into bed_data.h. Four cursors walk the tune,
  * bass, chords and percussion in eighths; the loop restarts each time the game
- * comes back to a waiting screen. Chords use the piano sample already in the
+ * comes back to a menu. Chords use the piano sample already in the
  * resource region; the bass and drums are small C synths. Bed notes use their
  * own tagged voices, so stopping the bed never cuts a game note. */
 typedef struct {
@@ -1595,7 +1595,7 @@ static void bed_start(uint32_t now)
     bed_perc.idx = 0; bed_perc.next_at = now;
     bed_on = 1;
     bed_cycle_at = now;
-    bed_env = 0.0f; bed_env_target = 0.0f;   /* every return to a waiting screen fades in */
+    bed_env = 0.0f; bed_env_target = 0.0f;   /* every return to a menu fades in */
     bed_last_note = -1; bed_bass_note = -1; bed_chord_idx = 0;
     bed_hits = 0; bed_wraps = 0;
 }
@@ -1659,9 +1659,7 @@ static void bed_update(uint32_t now)
     uint32_t loop_ms = BED_STEPS * BED_STEP_MS;
     uint32_t cycle_ms = loop_ms + BED_PAUSE_MS;
     uint32_t elapsed;
-    if (want && snd_on) want = 0;        /* Santa's intro, the reward clip */
-    if (want && ui.state == ST_RESULT && ui.clear_idx < 8u) want = 0;   /* LEVEL CLEAR */
-    if (want && ui.state == ST_SONGDONE && ui.jingle_idx < 255u) want = 0;  /* fallback jingle */
+    if (want && snd_on) want = 0;        /* Santa's intro */
     if (!want) {
         bed_off();
         return;
@@ -2132,6 +2130,7 @@ static void ble_in(void)
  * (from) the player can go back to with PLAY. */
 static void show_badge(uint8_t from, uint8_t carol, uint8_t level)
 {
+    sched_off();                         /* a phrase's held note does not hold on under the badge */
     ui.qr_from = from;
     ui.qr_carol = carol;
     ui.qr_level = level;
@@ -2377,6 +2376,12 @@ static void tick_game(void)
             ui.clear_at = now + demo_ms((uint32_t)SONG_CLEAR_L[ui.carol][ci] * EIGHTH_MS * 2u / 3u);
             ui.clear_idx++;
         }
+        /* The hook's last note has no next note to ring it out: held, it
+         * kept its voice until PLAY (and, on the bells that stand in when
+         * the samples are missing, kept sounding). Its length over, it rings
+         * out like the others. */
+        if (ui.state == ST_RESULT && ui.clear_idx >= 8u && sched_note >= 0 && now >= ui.clear_at)
+            sched_off();
         /* The song's end: Santa's jingle, or the arpeggio standing in for
          * the reward clip when this build has no recorded sounds. */
         if (ui.state == ST_SONGDONE) {
@@ -3777,11 +3782,13 @@ void app_frame(void)
     ui.redraw = 1;                       /* sprites animate every frame */
     input();
     tick_game();
-    /* The bed plays on the screens where the game waits for you, and gives
-     * way while a phrase is being demonstrated or played. Computed after
-     * input, so a state change silences it on this frame, not the next. */
-    amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_RESULT || ui.state == ST_SONGDONE
-                         || ui.state == ST_SOUND || ui.state == ST_SCAN);
+    /* The bed is the menus' music: the title, the sound page, and the badge
+     * opened from the title. A game in progress has none -- coming back on
+     * LEVEL CLEAR between levels, it was a distraction under the game.
+     * Computed after input, so a state change silences it on this frame,
+     * not the next. */
+    amb_want = (uint8_t)(ui.state == ST_TITLE || ui.state == ST_SOUND
+                         || (ui.state == ST_SCAN && ui.qr_from == ST_TITLE));
     bed_update(plat_ms());
     if (ui.state == ST_SANTA && ui.sc_on) sc_tick(plat_ms());
     else sc_off();
