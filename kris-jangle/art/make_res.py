@@ -48,6 +48,7 @@ and 8-bit data only; the app reads both.)
 The app (app.c) validates this and plays clips by id; if the resource
 region is missing or does not match, it plays without them.
 """
+import math
 import pathlib
 import struct
 import wave
@@ -56,6 +57,11 @@ import array
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # carol-courier/
 DST = ROOT / "art" / "carol_res.bin"
 TRIM = 400        # |sample| below this (of 32767) counts as silence
+# The instrument excerpts are cut from longer recordings while they still
+# sound (the piano at a fifth of its strike): ended on that cut, every note
+# that ran to its clip's end stopped with a click. Pitched up, the clip runs
+# out sooner -- the octave-up LEVEL CLEAR phrase clicked on nearly every note.
+FADE_MS = 80
 
 CLIPS = [(1, "santa-intro.wav", 8820, 8), (2, "grump-jeer.wav", 8820, 8),
          (3, "reward-jingle.wav", 11025, 8), (4, "grump-lose.wav", 8820, 8),
@@ -122,7 +128,11 @@ def convert(src, out_rate, width):
     factor = 44100 // out_rate
     down = [sum(mono[i:i + factor]) / len(mono[i:i + factor])
             for i in range(0, len(mono), factor)]
-    peak = max(abs(v) for v in down) or 1.0
+    peak = max(abs(v) for v in down) or 1.0   # before the fade: the level stays the same
+    if limit:
+        fade = min(len(down), FADE_MS * out_rate // 1000)
+        for i in range(fade):            # raised cosine: 0 at the last sample
+            down[-1 - i] *= 0.5 - 0.5 * math.cos(math.pi * i / fade)
     if width == 16:
         # signed 16-bit at the very same relative level (120/127 of scale):
         # no shaping -- the 16-bit floor is the recording's own, far below

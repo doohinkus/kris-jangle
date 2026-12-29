@@ -8,7 +8,7 @@ before, so level 11 is the whole 32-note song. Accurate notes earn 100
 points each plus 25 for every note in a row (to a cap of 200), a clean level
 adds 250 and a flawless turn another 100; beating your best for the carol is
 called out too. A quiet arrangement of Silent Night plays softly
-under the waiting screens — piano melody and chords, a plucked bass and light
+on the menus (never during a game) — piano melody and chords, a plucked bass and light
 percussion. It fades in, fades out at the end of its 20-second tune and rests
 for four seconds before starting again. While the carol is demonstrated the carol's own chords
 play softly behind it, but your own turn is just the sound you picked. Three misses sends you to Grump

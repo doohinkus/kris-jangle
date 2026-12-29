@@ -32,13 +32,14 @@ bells, jingle all the way" refrain (from bar 17 of its score), the other
 three their opening notes — eight notes an octave above the notes you just
 played, in tightened two-thirds fanfare steps, on piano, at the ALGO tempo.
 
-On the screens where the game waits for you, a quiet arrangement of Silent
-Night plays softly in the background instead of a pad: piano melody and
-chords, a plucked synth bass and light percussion. Its tune and bass are the
+On the menus — the title, the sound page and the badge opened from the
+title — a quiet arrangement of Silent Night plays softly in the background:
+piano melody and chords, a plucked synth bass and light percussion. Its tune and bass are the
 printed score's own — `art/silent-night.musicxml`, read by homr, with the
 first eight bars (one full period) as the loop. Each 20-second pass fades in
 over 2 seconds, fades out at its end and rests for 4 seconds before beginning
-again. It stops for the demo, your turn and the success phrases.
+again. A game has none: it stops on PLAY and stays away through the demo, your
+turn and LEVEL CLEAR, until HOME.
 `tools/score_to_bed.py` prints the tune and bass lines from the score; edit
 `tracks/silent-night.txt` (its chords, percussion and fade/pause headers)
 and re-run `tools/gen_bed.py`; no audio clip or flash layout changes are
@@ -158,8 +159,8 @@ build time (there is no QR encoder on the FM-1): one a carol and a level,
 | `app.c` | The game: carol data, six-voice engine (bells/choir/kazoo/piano/flute/sax), screens, saving |
 | `fm1.toml` | Build and site settings |
 | `words.tsv` | Screen-reader words |
-| `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the waiting-screen bed flag, saving, three misses → Grump Mode |
-| `tests/bed.txt` | The background carol: it waits out Santa's intro and the LEVEL CLEAR phrase, stops for LISTEN/YOUR TURN, returns on RESULT, wraps its 20-second loop, and is audible in a captured WAV |
+| `tests/basic.txt` | Host simulator checks: levels build cumulatively (3 then 6 notes), the combo/perfect/best callouts, the demo's chord backing and the LEVEL CLEAR success phrase, the menu-music flag, saving, three misses → Grump Mode |
+| `tests/bed.txt` | The background carol: it waits out Santa's intro, stops for the game (LISTEN, YOUR TURN and LEVEL CLEAR), returns on HOME, wraps its 20-second loop, and is audible in a captured WAV |
 | `tests/santa.txt` | Santa Clause: SEQ opens it, PRESET picks a carol, PLAY starts/stops, K1/K2/K3 change the wear, K4 starts at normal speed, and SAVE keeps the knobs per carol through a reboot |
 | `tests/sc_speed.txt` | K4's tape speed: notes consumed in a fixed window scale with the level (2x nearly doubles them, the floor drags them), the knob clamps at −5 and 10, levels 0..2 share the 0.4x floor (no dead stop: the slow-to-reverse transition flips direction, not volume), and the negative levels walk the cursor backwards through the record |
 | `tests/sc_tape.txt` | The flipped tape's tails: a two-event RAM arrangement played forwards and backwards, with rev_voices proving which reading the live notes use and tape-fwd/tape-rev.wav showing the mirrored shape (attack-and-decay vs swell-into-the-strike) |
